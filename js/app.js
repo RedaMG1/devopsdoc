@@ -1,0 +1,353 @@
+// Interface du carnet : arbre, lecture, édition, recherche, export.
+import {
+  normalizeEtapes, cleanCommand, searchNotes, moveItem, buildExport, exportFilename,
+} from "./model.js";
+import {
+  loadAll, createDomaine, renameDomaine, deleteDomaine, createSujet, saveSujet, deleteSujet,
+} from "./store.js";
+
+const state = {
+  domaines: [],
+  sujets: [],
+  fromCache: false,
+  ouverts: new Set(), // ids des domaines dépliés
+  courant: null, // id du sujet affiché
+  draft: null, // { id, titre, etapes } en mode édition
+  original: "", // sérialisation du brouillon au début de l'édition
+  requete: "",
+};
+
+const $ = (id) => document.getElementById(id);
+
+/** Création d'éléments DOM (textContent uniquement : jamais d'innerHTML). */
+function h(tag, props = {}, ...children) {
+  const el = document.createElement(tag);
+  for (const [k, v] of Object.entries(props)) {
+    if (k === "class") el.className = v;
+    else if (k.startsWith("on")) el.addEventListener(k.slice(2), v);
+    else el[k] = v;
+  }
+  for (const c of children) if (c != null) el.append(c);
+  return el;
+}
+
+function btn(label, onclick, cls = "", title = "") {
+  return h("button", { type: "button", textContent: label, onclick, class: cls, title });
+}
+
+function message(texte, info = false) {
+  const s = $("status");
+  s.textContent = texte;
+  s.className = info ? "info" : "";
+}
+
+/** Exécute une action asynchrone en affichant l'erreur (en français) dans la zone d'état. */
+async function run(fn) {
+  try {
+    message("");
+    return await fn();
+  } catch (e) {
+    message(e.message || "Une erreur est survenue.");
+    return undefined;
+  }
+}
+
+const sujetCourant = () => state.sujets.find((s) => s.id === state.courant);
+const nextPosition = (list) => list.reduce((m, x) => Math.max(m, x.position ?? 0), 0) + 1;
+const enEdition = () => state.draft !== null;
+const modifie = () => enEdition() && JSON.stringify(state.draft) !== state.original;
+
+/** Demande confirmation si des modifications non enregistrées seraient perdues. */
+function peutQuitter() {
+  return !modifie() || confirm("Des modifications ne sont pas enregistrées. Les abandonner ?");
+}
+
+// ---------- Barre latérale ----------
+
+function renderTree() {
+  const tree = $("tree");
+  tree.replaceChildren();
+  if (state.requete.trim()) {
+    const res = searchNotes(state.domaines, state.sujets, state.requete);
+    if (!res.length) tree.append(h("div", { class: "empty", textContent: "Aucun résultat." }));
+    for (const r of res) {
+      tree.append(
+        h("button", { type: "button", class: "result", onclick: () => ouvrirSujet(r.sujetId) },
+          h("div", { class: "hit-domaine", textContent: r.domaineNom }),
+          h("strong", { textContent: r.titre }),
+          r.extrait ? h("div", { class: "hit-extrait", textContent: r.extrait }) : null),
+      );
+    }
+    return;
+  }
+  const parPos = (a, b) => (a.position ?? 0) - (b.position ?? 0);
+  if (!state.domaines.length) {
+    tree.append(h("div", { class: "empty", textContent: "Aucun domaine. Créez-en un avec « + Domaine »." }));
+  }
+  for (const d of [...state.domaines].sort(parPos)) {
+    const ouvert = state.ouverts.has(d.id);
+    tree.append(
+      h("div", { class: "domaine-row" },
+        h("button", {
+          type: "button", class: "domaine-toggle", textContent: `${ouvert ? "▾" : "▸"} ${d.nom}`,
+          onclick: () => {
+            if (ouvert) state.ouverts.delete(d.id); else state.ouverts.add(d.id);
+            renderTree();
+          },
+        }),
+        btn("✏️", () => actionRenommerDomaine(d), "mini", "Renommer le domaine"),
+        btn("＋", () => actionNouveauSujet(d), "mini", "Ajouter un sujet"),
+        btn("🗑", () => actionSupprimerDomaine(d), "mini", "Supprimer le domaine"),
+      ),
+    );
+    if (!ouvert) continue;
+    const sujets = state.sujets.filter((s) => s.domaine_id === d.id).sort(parPos);
+    if (!sujets.length) tree.append(h("div", { class: "empty", textContent: "Aucun sujet." }));
+    for (const s of sujets) {
+      tree.append(
+        h("button", {
+          type: "button", class: "sujet-link" + (s.id === state.courant ? " active" : ""),
+          textContent: s.titre, onclick: () => ouvrirSujet(s.id),
+        }),
+      );
+    }
+  }
+}
+
+async function actionNouveauDomaine() {
+  const nom = prompt("Nom du nouveau domaine :")?.trim();
+  if (!nom) return;
+  await run(async () => {
+    const d = await createDomaine(nom, nextPosition(state.domaines));
+    state.domaines.push(d);
+    state.ouverts.add(d.id);
+    renderTree();
+  });
+}
+
+async function actionRenommerDomaine(d) {
+  const nom = prompt("Nouveau nom du domaine :", d.nom)?.trim();
+  if (!nom || nom === d.nom) return;
+  await run(async () => {
+    await renameDomaine(d.id, nom);
+    d.nom = nom;
+    renderTree();
+    renderMain();
+  });
+}
+
+async function actionSupprimerDomaine(d) {
+  const n = state.sujets.filter((s) => s.domaine_id === d.id).length;
+  if (!confirm(`Supprimer le domaine « ${d.nom} » et ses ${n} sujet(s) ? Cette action est définitive.`)) return;
+  const contientCourant = sujetCourant()?.domaine_id === d.id;
+  if (contientCourant && !peutQuitter()) return;
+  await run(async () => {
+    await deleteDomaine(d.id);
+    state.domaines = state.domaines.filter((x) => x.id !== d.id);
+    state.sujets = state.sujets.filter((s) => s.domaine_id !== d.id);
+    if (contientCourant) { state.courant = null; state.draft = null; }
+    renderTree();
+    renderMain();
+  });
+}
+
+async function actionNouveauSujet(d) {
+  if (!peutQuitter()) return;
+  const titre = prompt(`Titre du nouveau sujet dans « ${d.nom} » :`)?.trim();
+  if (!titre) return;
+  await run(async () => {
+    const pos = nextPosition(state.sujets.filter((s) => s.domaine_id === d.id));
+    const s = await createSujet(d.id, titre, pos);
+    state.sujets.push(s);
+    state.ouverts.add(d.id);
+    state.courant = s.id;
+    commencerEdition();
+    renderTree();
+    renderMain();
+  });
+}
+
+// ---------- Zone principale : lecture ----------
+
+function ouvrirSujet(id) {
+  if (id !== state.courant && !peutQuitter()) return;
+  const s = state.sujets.find((x) => x.id === id);
+  if (!s) return;
+  state.courant = id;
+  state.draft = null;
+  state.ouverts.add(s.domaine_id);
+  message("");
+  renderTree();
+  renderMain();
+}
+
+function fil(sujet, droite) {
+  const d = state.domaines.find((x) => x.id === sujet.domaine_id);
+  return h("div", { class: "crumb" },
+    h("span", { textContent: `${d?.nom ?? ""} ›` }),
+    h("h2", { textContent: sujet.titre }),
+    h("div", { class: "toolbar" }, ...droite));
+}
+
+function renderBloc(bloc) {
+  if (bloc.type === "commande") {
+    const copier = h("button", { type: "button", textContent: "📋", title: "Copier la commande" });
+    copier.addEventListener("click", async () => {
+      try {
+        await navigator.clipboard.writeText(cleanCommand(bloc.contenu));
+        copier.textContent = "Copié ✓";
+        setTimeout(() => { copier.textContent = "📋"; }, 1500);
+      } catch {
+        message("Copie impossible : autorisez l'accès au presse-papiers.");
+      }
+    });
+    return h("div", { class: "bloc cmd" }, h("pre", { textContent: bloc.contenu }), copier);
+  }
+  return h("div", { class: "bloc texte", textContent: bloc.contenu });
+}
+
+function renderLecture(sujet) {
+  const root = h("div", {}, fil(sujet, [
+    btn("✏️ Modifier", () => { commencerEdition(); renderMain(); }, "", "Modifier ce sujet"),
+  ]));
+  const etapes = normalizeEtapes(sujet.etapes);
+  if (!etapes.length) root.append(h("p", { class: "placeholder", textContent: "Ce sujet est vide. Cliquez sur « Modifier » pour ajouter des étapes." }));
+  etapes.forEach((e, i) => {
+    root.append(h("section", { class: "etape" },
+      h("h3", { textContent: `${i + 1}. ${e.titre}` }), ...e.blocs.map(renderBloc)));
+  });
+  return root;
+}
+
+// ---------- Zone principale : édition ----------
+
+function commencerEdition() {
+  const s = sujetCourant();
+  state.draft = { id: s.id, titre: s.titre, etapes: structuredClone(normalizeEtapes(s.etapes)) };
+  state.original = JSON.stringify(state.draft);
+}
+
+function remplacer(arr, nouveau) { arr.splice(0, arr.length, ...nouveau); }
+
+/** Ligne éditable : champ + boutons ↑ ↓ 🗑 (liste = tableau parent, i = index). */
+function ligne(champ, liste, i, confirmation) {
+  return h("div", { class: "edit-row" },
+    champ,
+    btn("↑", () => { remplacer(liste, moveItem(liste, i, -1)); renderMain(); }, "", "Monter"),
+    btn("↓", () => { remplacer(liste, moveItem(liste, i, 1)); renderMain(); }, "", "Descendre"),
+    btn("🗑", () => {
+      if (confirm(confirmation)) { liste.splice(i, 1); renderMain(); }
+    }, "danger", "Supprimer"),
+  );
+}
+
+function renderEdition() {
+  const dr = state.draft;
+  const s = sujetCourant();
+  const root = h("div", {});
+  root.append(h("div", { class: "crumb" },
+    h("span", { textContent: `${state.domaines.find((x) => x.id === s.domaine_id)?.nom ?? ""} ›` }),
+    h("div", { class: "toolbar" }, btn("🗑 Supprimer le sujet", actionSupprimerSujet, "danger"))));
+  root.append(h("input", {
+    class: "titre-input", value: dr.titre, placeholder: "Titre du sujet",
+    oninput: (e) => { dr.titre = e.target.value; },
+  }));
+  dr.etapes.forEach((etape, i) => {
+    const sec = h("section", { class: "etape" });
+    sec.append(ligne(
+      h("input", { value: etape.titre, placeholder: "Titre de l'étape", oninput: (e) => { etape.titre = e.target.value; } }),
+      dr.etapes, i, `Supprimer l'étape « ${etape.titre || "sans titre"} » et son contenu ?`));
+    etape.blocs.forEach((bloc, j) => {
+      const commande = bloc.type === "commande";
+      const zone = h("textarea", {
+        class: commande ? "mono" : "", value: bloc.contenu, spellcheck: !commande,
+        placeholder: commande ? "Commande(s) à copier" : "Texte",
+        oninput: (e) => { bloc.contenu = e.target.value; },
+      });
+      sec.append(ligne(zone, etape.blocs, j, "Supprimer ce bloc ?"));
+    });
+    sec.append(h("div", { class: "adders" },
+      btn("+ Texte", () => { etape.blocs.push({ type: "texte", contenu: "" }); renderMain(); }),
+      btn("+ Commande", () => { etape.blocs.push({ type: "commande", contenu: "" }); renderMain(); })));
+    root.append(sec);
+  });
+  root.append(btn("+ Étape", () => { dr.etapes.push({ titre: "", blocs: [] }); renderMain(); }));
+  root.append(h("div", { class: "save-bar" },
+    btn("Enregistrer", actionEnregistrer, "primary"),
+    btn("Annuler", () => {
+      if (!peutQuitter()) return;
+      state.draft = null;
+      renderMain();
+    })));
+  return root;
+}
+
+async function actionEnregistrer() {
+  const dr = state.draft;
+  const titre = dr.titre.trim();
+  if (!titre) { message("Le titre du sujet ne peut pas être vide."); return; }
+  await run(async () => {
+    const saved = await saveSujet({ id: dr.id, titre, etapes: dr.etapes });
+    const i = state.sujets.findIndex((x) => x.id === saved.id);
+    state.sujets[i] = saved;
+    state.draft = null;
+    renderTree();
+    renderMain();
+  });
+}
+
+async function actionSupprimerSujet() {
+  const s = sujetCourant();
+  if (!confirm(`Supprimer le sujet « ${s.titre} » ? Cette action est définitive.`)) return;
+  await run(async () => {
+    await deleteSujet(s.id);
+    state.sujets = state.sujets.filter((x) => x.id !== s.id);
+    state.courant = null;
+    state.draft = null;
+    renderTree();
+    renderMain();
+  });
+}
+
+function renderMain() {
+  const zone = $("content");
+  const s = sujetCourant();
+  zone.replaceChildren();
+  if (!s) {
+    zone.append(h("p", { class: "placeholder", textContent: "Choisissez un sujet dans la barre latérale ou créez-en un." }));
+  } else {
+    zone.append(enEdition() ? renderEdition() : renderLecture(s));
+  }
+}
+
+// ---------- Export ----------
+
+function exporter() {
+  const now = new Date();
+  const json = JSON.stringify(buildExport(state.domaines, state.sujets, now), null, 2);
+  const url = URL.createObjectURL(new Blob([json], { type: "application/json" }));
+  const a = h("a", { href: url, download: exportFilename(now) });
+  document.body.append(a);
+  a.click();
+  a.remove();
+  URL.revokeObjectURL(url);
+}
+
+// ---------- Démarrage ----------
+
+$("search").addEventListener("input", (e) => { state.requete = e.target.value; renderTree(); });
+$("add-domaine").addEventListener("click", actionNouveauDomaine);
+$("export").addEventListener("click", exporter);
+window.addEventListener("beforeunload", (e) => { if (modifie()) e.preventDefault(); });
+
+(async function init() {
+  renderMain();
+  try {
+    const data = await loadAll();
+    Object.assign(state, { domaines: data.domaines, sujets: data.sujets, fromCache: data.fromCache });
+    if (data.fromCache) message("Hors ligne : données du dernier chargement (modifications impossibles).", true);
+  } catch (e) {
+    message(e.message);
+  }
+  renderTree();
+})();

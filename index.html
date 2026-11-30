@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Carnet DevOps</title>
+  <link rel="stylesheet" href="./styles.css">
+</head>
+<body>
+  <aside id="sidebar">
+    <h1>Carnet DevOps</h1>
+    <input id="search" type="search" placeholder="Rechercher…" autocomplete="off">
+    <nav id="tree" aria-label="Domaines et sujets"></nav>
+    <div class="side-actions">
+      <button id="add-domaine" type="button">+ Domaine</button>
+      <button id="export" type="button">⬇ Exporter tout</button>
+    </div>
+  </aside>
+  <main id="main">
+    <div id="status" role="status"></div>
+    <div id="content"></div>
+  </main>
+  <script type="module" src="./js/app.js"></script>
+</body>
+</html>
