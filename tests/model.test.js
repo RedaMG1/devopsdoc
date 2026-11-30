@@ -23,7 +23,9 @@ test("cleanCommand", () => {
     "kubeadm init \\\n  --pod-network-cidr=10.244.0.0/16",
   );
   assert.equal(cleanCommand("echo $HOME"), "echo $HOME");
-  assert.equal(cleanCommand("cat <<EOF\n# x\nEOF\n"), "cat <<EOF\nx\nEOF");
+  assert.equal(cleanCommand("cat <<EOF\n# x\nEOF\n"), "cat <<EOF\n# x\nEOF");
+  assert.equal(cleanCommand("# install docker\n$ apt install docker.io"), "# install docker\napt install docker.io");
+  assert.equal(cleanCommand("$ ls -la\r\n$ pwd\r\n"), "ls -la\npwd");
 });
 
 test("normalizeText", () => {

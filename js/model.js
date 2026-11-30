@@ -11,11 +11,12 @@ export function normalizeEtapes(raw) {
   }));
 }
 
-/** Retire `$ ` / `# ` en début de ligne et les lignes vides aux extrémités. */
+/** Normalise les fins de ligne, retire un `$ ` initial par ligne (pas `# `, commentaire shell/YAML) et les lignes vides aux extrémités. */
 export function cleanCommand(text) {
   return String(text ?? "")
+    .replace(/\r\n?/g, "\n")
     .split("\n")
-    .map((l) => l.replace(/^[$#] /, ""))
+    .map((l) => l.replace(/^\$ /, ""))
     .join("\n")
     .replace(/^\n+|\n+$/g, "");
 }
