@@ -19,10 +19,11 @@ test("normalizeEtapes : ignore les blocs de type inconnu", () => {
 test("cleanCommand", () => {
   assert.equal(cleanCommand("$ sudo swapoff -a"), "sudo swapoff -a");
   assert.equal(
-    cleanCommand("\n$ kubeadm init \\n  --pod-network-cidr=10.244.0.0/16\n"),
-    "kubeadm init \\n  --pod-network-cidr=10.244.0.0/16",
+    cleanCommand("\n$ kubeadm init \\\n  --pod-network-cidr=10.244.0.0/16\n"),
+    "kubeadm init \\\n  --pod-network-cidr=10.244.0.0/16",
   );
   assert.equal(cleanCommand("echo $HOME"), "echo $HOME");
+  assert.equal(cleanCommand("cat <<EOF\n# x\nEOF\n"), "cat <<EOF\nx\nEOF");
 });
 
 test("normalizeText", () => {
