@@ -36,6 +36,22 @@ function btn(label, onclick, cls = "", title = "") {
   return h("button", { type: "button", textContent: label, onclick, class: cls, title });
 }
 
+/** Lecture seule : données issues du cache ou navigateur hors ligne. */
+const lectureSeule = () => state.fromCache || !navigator.onLine;
+
+/** Bouton d'édition : désactivé en lecture seule. */
+function btnEdit(label, onclick, cls = "", title = "") {
+  const b = btn(label, onclick, cls, title);
+  b.disabled = lectureSeule();
+  return b;
+}
+
+function majHorsLigne() {
+  const ro = lectureSeule();
+  $("offline-banner").hidden = !ro;
+  $("add-domaine").disabled = ro;
+}
+
 function message(texte, info = false) {
   const s = $("status");
   s.textContent = texte;
@@ -100,9 +116,9 @@ function renderTree() {
             renderTree();
           },
         }),
-        btn("✏️", () => actionRenommerDomaine(d), "mini", "Renommer le domaine"),
-        btn("＋", () => actionNouveauSujet(d), "mini", "Ajouter un sujet"),
-        btn("🗑", () => actionSupprimerDomaine(d), "mini", "Supprimer le domaine"),
+        btnEdit("✏️", () => actionRenommerDomaine(d), "mini", "Renommer le domaine"),
+        btnEdit("＋", () => actionNouveauSujet(d), "mini", "Ajouter un sujet"),
+        btnEdit("🗑", () => actionSupprimerDomaine(d), "mini", "Supprimer le domaine"),
       ),
     );
     if (!ouvert) continue;
@@ -214,7 +230,7 @@ function renderBloc(bloc) {
 
 function renderLecture(sujet) {
   const root = h("div", {}, fil(sujet, [
-    btn("✏️ Modifier", () => { commencerEdition(); renderMain(); }, "", "Modifier ce sujet"),
+    btnEdit("✏️ Modifier", () => { commencerEdition(); renderMain(); }, "", "Modifier ce sujet"),
   ]));
   const etapes = normalizeEtapes(sujet.etapes);
   if (!etapes.length) root.append(h("p", { class: "placeholder", textContent: "Ce sujet est vide. Cliquez sur « Modifier » pour ajouter des étapes." }));
@@ -239,9 +255,9 @@ function remplacer(arr, nouveau) { arr.splice(0, arr.length, ...nouveau); }
 function ligne(champ, liste, i, confirmation) {
   return h("div", { class: "edit-row" },
     champ,
-    btn("↑", () => { remplacer(liste, moveItem(liste, i, -1)); renderMain(); }, "", "Monter"),
-    btn("↓", () => { remplacer(liste, moveItem(liste, i, 1)); renderMain(); }, "", "Descendre"),
-    btn("🗑", () => {
+    btnEdit("↑", () => { remplacer(liste, moveItem(liste, i, -1)); renderMain(); }, "", "Monter"),
+    btnEdit("↓", () => { remplacer(liste, moveItem(liste, i, 1)); renderMain(); }, "", "Descendre"),
+    btnEdit("🗑", () => {
       if (confirm(confirmation)) { liste.splice(i, 1); renderMain(); }
     }, "danger", "Supprimer"),
   );
@@ -253,7 +269,7 @@ function renderEdition() {
   const root = h("div", {});
   root.append(h("div", { class: "crumb" },
     h("span", { textContent: `${state.domaines.find((x) => x.id === s.domaine_id)?.nom ?? ""} ›` }),
-    h("div", { class: "toolbar" }, btn("🗑 Supprimer le sujet", actionSupprimerSujet, "danger"))));
+    h("div", { class: "toolbar" }, btnEdit("🗑 Supprimer le sujet", actionSupprimerSujet, "danger"))));
   root.append(h("input", {
     class: "titre-input", value: dr.titre, placeholder: "Titre du sujet",
     oninput: (e) => { dr.titre = e.target.value; },
@@ -273,13 +289,13 @@ function renderEdition() {
       sec.append(ligne(zone, etape.blocs, j, "Supprimer ce bloc ?"));
     });
     sec.append(h("div", { class: "adders" },
-      btn("+ Texte", () => { etape.blocs.push({ type: "texte", contenu: "" }); renderMain(); }),
-      btn("+ Commande", () => { etape.blocs.push({ type: "commande", contenu: "" }); renderMain(); })));
+      btnEdit("+ Texte", () => { etape.blocs.push({ type: "texte", contenu: "" }); renderMain(); }),
+      btnEdit("+ Commande", () => { etape.blocs.push({ type: "commande", contenu: "" }); renderMain(); })));
     root.append(sec);
   });
-  root.append(btn("+ Étape", () => { dr.etapes.push({ titre: "", blocs: [] }); renderMain(); }));
+  root.append(btnEdit("+ Étape", () => { dr.etapes.push({ titre: "", blocs: [] }); renderMain(); }));
   root.append(h("div", { class: "save-bar" },
-    btn("Enregistrer", actionEnregistrer, "primary"),
+    btnEdit("Enregistrer", actionEnregistrer, "primary"),
     btn("Annuler", () => {
       if (!peutQuitter()) return;
       state.draft = null;
@@ -351,14 +367,31 @@ async function charger() {
   try {
     const data = await loadAll();
     Object.assign(state, { domaines: data.domaines, sujets: data.sujets, fromCache: data.fromCache, echecChargement: false });
-    if (data.fromCache) message("Hors ligne : données du dernier chargement (modifications impossibles).", true);
   } catch (e) {
-    state.echecChargement = true;
-    message(e.message);
+    if (!state.domaines.length) state.echecChargement = true;
+    message("Impossible de joindre la base. Si le projet Supabase est en pause, réveille-le depuis supabase.com");
   }
+  majHorsLigne();
   renderTree();
   renderMain();
 }
 
+function rafraichirModeLecture() {
+  majHorsLigne();
+  renderTree();
+  renderMain();
+}
+
+window.addEventListener("offline", rafraichirModeLecture);
+window.addEventListener("online", () => {
+  // Le brouillon (state.draft) n'est pas touché par le rechargement des données.
+  charger();
+});
+
+if ("serviceWorker" in navigator) {
+  navigator.serviceWorker.register("./sw.js").catch((e) => console.warn("Service worker non enregistré :", e));
+}
+
+majHorsLigne();
 renderMain();
 charger();

@@ -49,3 +49,8 @@ textarea.mono { font: 13px/1.5 ui-monospace, Consolas, monospace; background: va
 .titre-input { font-size: 20px; font-weight: 600; width: 100%; }
 .adders { display: flex; gap: 6px; margin-top: 8px; }
 .save-bar { position: sticky; bottom: 0; background: var(--bg); padding: 10px 0; display: flex; gap: 8px; border-top: 1px solid var(--line); margin-top: 16px; }
+
+#offline-banner { padding: 8px 12px; margin-bottom: 12px; background: #fffaf0; color: #7b341e; border: 1px solid #fbd38d; border-radius: 6px; font-weight: 600; }
+#offline-banner[hidden] { display: none; }
+button:disabled { opacity: 0.5; cursor: not-allowed; }
+button:disabled:hover { border-color: var(--line); }
