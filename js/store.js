@@ -35,6 +35,11 @@ function writeCache(domaines, sujets) {
   } catch {}
 }
 
+/** Met à jour le cache local (à appeler après chaque modification réussie). */
+export function saveCache(domaines, sujets) {
+  writeCache(domaines, sujets);
+}
+
 function fail(message, error) {
   console.error(message, error);
   return new Error(message);
@@ -115,14 +120,20 @@ export async function createSujet(domaineId, titre, position = 0) {
   return data;
 }
 
+/** Enregistre un sujet ; échoue si la ligne a changé en base depuis `sujet.updated_at`. */
 export async function saveSujet(sujet) {
   const { data, error } = await (await db())
     .from("sujets")
-    .update({ titre: sujet.titre, etapes: sujet.etapes, updated_at: new Date().toISOString() })
+    .update({ titre: sujet.titre, etapes: sujet.etapes })
     .eq("id", sujet.id)
+    .eq("updated_at", sujet.updated_at)
     .select()
-    .single();
+    .maybeSingle();
   if (error) throw fail("Impossible d'enregistrer le sujet.", error);
+  if (!data) {
+    throw fail("Ce sujet a été modifié ailleurs. Rechargez la page avant d'enregistrer (pensez à copier vos modifications).",
+      new Error("updated_at obsolète ou sujet supprimé"));
+  }
   return data;
 }
 

@@ -28,6 +28,14 @@ test("cleanCommand", () => {
   assert.equal(cleanCommand("$ ls -la\r\n$ pwd\r\n"), "ls -la\npwd");
 });
 
+test("cleanCommand : espaces parasites", () => {
+  assert.equal(cleanCommand("ls -la\n  "), "ls -la");
+  assert.equal(cleanCommand("\n   \n$ ls"), "ls");
+  assert.equal(cleanCommand("kubeadm init \\ \n  --x"), "kubeadm init \\\n  --x");
+  assert.equal(cleanCommand("   $ kubectl get pods"), "kubectl get pods");
+  assert.equal(cleanCommand("a\n  b  \n\n  c"), "a\n  b\n\n  c");
+});
+
 test("normalizeText", () => {
   assert.equal(normalizeText("Étape Été"), "etape ete");
 });

@@ -27,7 +27,7 @@ self.addEventListener("install", (event) => {
 
 self.addEventListener("activate", (event) => {
   event.waitUntil((async () => {
-    for (const k of await caches.keys()) if (k !== CACHE) await caches.delete(k);
+    for (const k of await caches.keys()) if (k.startsWith("carnet-") && k !== CACHE) await caches.delete(k);
     await self.clients.claim();
   })());
 });
@@ -54,7 +54,7 @@ self.addEventListener("fetch", (event) => {
     // Fichiers de l'appli : réseau d'abord, cache en secours.
     event.respondWith((async () => {
       try {
-        const res = await fetch(req);
+        const res = await fetch(req, { cache: "no-cache" });
         if (res.ok) (await caches.open(CACHE)).put(req, res.clone());
         return res;
       } catch (e) {

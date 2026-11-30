@@ -3,7 +3,7 @@ import {
   normalizeEtapes, cleanCommand, searchNotes, moveItem, buildExport, exportFilename,
 } from "./model.js";
 import {
-  loadAll, createDomaine, renameDomaine, deleteDomaine, createSujet, saveSujet, deleteSujet,
+  loadAll, saveCache, createDomaine, renameDomaine, deleteDomaine, createSujet, saveSujet, deleteSujet,
 } from "./store.js";
 
 const state = {
@@ -16,6 +16,7 @@ const state = {
   original: "", // sérialisation du brouillon au début de l'édition
   requete: "",
   echecChargement: false,
+  chargeEnLigne: false, // vrai dès qu'un chargement distant a réussi pendant cette session
 };
 
 const $ = (id) => document.getElementById(id);
@@ -46,10 +47,25 @@ function btnEdit(label, onclick, cls = "", title = "") {
   return b;
 }
 
+/** Écrit l'état courant dans le cache local (après chaque modification réussie). */
+const majCache = () => { saveCache(state.domaines, state.sujets); majHorsLigne(); };
+
 function majHorsLigne() {
   const ro = lectureSeule();
-  $("offline-banner").hidden = !ro;
+  const banniere = $("offline-banner");
+  banniere.hidden = !ro;
+  banniere.replaceChildren();
+  if (ro) {
+    if (!navigator.onLine) {
+      banniere.append("Hors ligne — lecture seule");
+    } else if (state.fromCache) {
+      banniere.append(
+        "Base injoignable : notes du cache en lecture seule. Si le projet Supabase est en pause, réveille-le depuis supabase.com ",
+        btn("Réessayer", () => charger(), "primary"));
+    }
+  }
   $("add-domaine").disabled = ro;
+  $("export").disabled = state.echecChargement || (!state.domaines.length && !state.sujets.length);
 }
 
 function message(texte, info = false) {
@@ -142,6 +158,7 @@ async function actionNouveauDomaine() {
     const d = await createDomaine(nom, nextPosition(state.domaines));
     state.domaines.push(d);
     state.ouverts.add(d.id);
+    majCache();
     renderTree();
   });
 }
@@ -152,6 +169,7 @@ async function actionRenommerDomaine(d) {
   await run(async () => {
     await renameDomaine(d.id, nom);
     d.nom = nom;
+    majCache();
     renderTree();
     renderMain();
   });
@@ -167,6 +185,7 @@ async function actionSupprimerDomaine(d) {
     state.domaines = state.domaines.filter((x) => x.id !== d.id);
     state.sujets = state.sujets.filter((s) => s.domaine_id !== d.id);
     if (contientCourant) { state.courant = null; state.draft = null; }
+    majCache();
     renderTree();
     renderMain();
   });
@@ -180,6 +199,7 @@ async function actionNouveauSujet(d) {
     const pos = nextPosition(state.sujets.filter((s) => s.domaine_id === d.id));
     const s = await createSujet(d.id, titre, pos);
     state.sujets.push(s);
+    majCache();
     state.ouverts.add(d.id);
     state.courant = s.id;
     commencerEdition();
@@ -245,7 +265,7 @@ function renderLecture(sujet) {
 
 function commencerEdition() {
   const s = sujetCourant();
-  state.draft = { id: s.id, titre: s.titre, etapes: structuredClone(normalizeEtapes(s.etapes)) };
+  state.draft = { id: s.id, updated_at: s.updated_at, titre: s.titre, etapes: structuredClone(normalizeEtapes(s.etapes)) };
   state.original = JSON.stringify(state.draft);
 }
 
@@ -295,7 +315,7 @@ function renderEdition() {
   });
   root.append(btnEdit("+ Étape", () => { dr.etapes.push({ titre: "", blocs: [] }); renderMain(); }));
   root.append(h("div", { class: "save-bar" },
-    btnEdit("Enregistrer", actionEnregistrer, "primary"),
+    enregistrerBtn(),
     btn("Annuler", () => {
       if (!peutQuitter()) return;
       state.draft = null;
@@ -304,15 +324,23 @@ function renderEdition() {
   return root;
 }
 
+/** Reste actif tant que le navigateur est en ligne : l'échec éventuel s'affiche à l'enregistrement (brouillon conservé). */
+function enregistrerBtn() {
+  const b = btn("Enregistrer", actionEnregistrer, "primary");
+  b.disabled = !navigator.onLine;
+  return b;
+}
+
 async function actionEnregistrer() {
   const dr = state.draft;
   const titre = dr.titre.trim();
   if (!titre) { message("Le titre du sujet ne peut pas être vide."); return; }
   await run(async () => {
-    const saved = await saveSujet({ id: dr.id, titre, etapes: dr.etapes });
+    const saved = await saveSujet({ id: dr.id, updated_at: dr.updated_at, titre, etapes: dr.etapes });
     const i = state.sujets.findIndex((x) => x.id === saved.id);
-    state.sujets[i] = saved;
+    if (i >= 0) state.sujets[i] = saved; else state.sujets.push(saved);
     state.draft = null;
+    majCache();
     renderTree();
     renderMain();
   });
@@ -326,6 +354,7 @@ async function actionSupprimerSujet() {
     state.sujets = state.sujets.filter((x) => x.id !== s.id);
     state.courant = null;
     state.draft = null;
+    majCache();
     renderTree();
     renderMain();
   });
@@ -345,6 +374,7 @@ function renderMain() {
 // ---------- Export ----------
 
 function exporter() {
+  if (state.echecChargement) return;
   const now = new Date();
   const json = JSON.stringify(buildExport(state.domaines, state.sujets, now), null, 2);
   const url = URL.createObjectURL(new Blob([json], { type: "application/json" }));
@@ -352,7 +382,7 @@ function exporter() {
   document.body.append(a);
   a.click();
   a.remove();
-  URL.revokeObjectURL(url);
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
 // ---------- Démarrage ----------
@@ -362,17 +392,26 @@ $("add-domaine").addEventListener("click", actionNouveauDomaine);
 $("export").addEventListener("click", exporter);
 window.addEventListener("beforeunload", (e) => { if (modifie()) e.preventDefault(); });
 
-async function charger() {
-  message("");
+async function charger({ silencieux = false } = {}) {
+  if (!silencieux) message("");
   try {
     const data = await loadAll();
-    Object.assign(state, { domaines: data.domaines, sujets: data.sujets, fromCache: data.fromCache, echecChargement: false });
+    if (data.fromCache && state.chargeEnLigne) {
+      // Une lecture distante a déjà réussi : on garde les données vivantes, seule l'erreur est signalée.
+      if (!silencieux) message("Impossible de recharger les données : base injoignable. Les données affichées sont conservées.");
+    } else {
+      Object.assign(state, { domaines: data.domaines, sujets: data.sujets, fromCache: data.fromCache, echecChargement: false });
+      if (!data.fromCache) state.chargeEnLigne = true;
+      if (state.courant && !sujetCourant()) { state.courant = null; state.draft = null; }
+    }
   } catch (e) {
     if (!state.domaines.length) state.echecChargement = true;
-    const pause = e.reseau && !state.domaines.length;
-    message(pause
-      ? "Impossible de joindre la base. Si le projet Supabase est en pause, réveille-le depuis supabase.com"
-      : e.message);
+    if (!silencieux) {
+      const pause = e.reseau && !state.domaines.length;
+      message(pause
+        ? "Impossible de joindre la base. Si le projet Supabase est en pause, réveille-le depuis supabase.com"
+        : e.message);
+    }
   }
   majHorsLigne();
   renderTree();
@@ -389,6 +428,9 @@ window.addEventListener("offline", rafraichirModeLecture);
 window.addEventListener("online", () => {
   // Le brouillon (state.draft) n'est pas touché par le rechargement des données.
   charger();
+});
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "visible" && navigator.onLine && !enEdition()) charger({ silencieux: true });
 });
 
 if ("serviceWorker" in navigator) {

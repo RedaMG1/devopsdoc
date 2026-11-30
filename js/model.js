@@ -11,14 +11,15 @@ export function normalizeEtapes(raw) {
   }));
 }
 
-/** Normalise les fins de ligne, retire un `$ ` initial par ligne (pas `# `, commentaire shell/YAML) et les lignes vides aux extrémités. */
+/** Normalise les fins de ligne, retire par ligne les espaces de fin et un `$ ` initial (pas `# `, commentaire shell/YAML), puis les lignes vides aux extrémités. */
 export function cleanCommand(text) {
-  return String(text ?? "")
+  const lignes = String(text ?? "")
     .replace(/\r\n?/g, "\n")
     .split("\n")
-    .map((l) => l.replace(/^\$ /, ""))
-    .join("\n")
-    .replace(/^\n+|\n+$/g, "");
+    .map((l) => l.replace(/[ \t]+$/, "").replace(/^[ \t]*\$ /, ""));
+  while (lignes.length && lignes[0] === "") lignes.shift();
+  while (lignes.length && lignes[lignes.length - 1] === "") lignes.pop();
+  return lignes.join("\n");
 }
 
 /** Minuscules sans accents. */
