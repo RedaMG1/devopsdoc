@@ -40,22 +40,52 @@ function fail(message, error) {
   return new Error(message);
 }
 
+const DELAI_MS = 4000;
+
+/** Rejette si la promesse ne se résout pas dans le délai imparti. */
+function avecDelai(promise, ms) {
+  let timer;
+  const limite = new Promise((_, reject) => {
+    timer = setTimeout(() => reject(Object.assign(new Error("délai dépassé"), { reseau: true })), ms);
+  });
+  return Promise.race([promise, limite]).finally(() => clearTimeout(timer));
+}
+
+/** Vrai si l'erreur ressemble à un problème de connexion (et non de configuration ou de droits). */
+function estErreurReseau(e) {
+  return e?.reseau === true || e instanceof TypeError || /fetch|network|import|réseau/i.test(String(e?.message ?? ""));
+}
+
+async function chargerDistant() {
+  const client = await getClient();
+  const [d, s] = await Promise.all([
+    client.from("domaines").select("*").order("position"),
+    client.from("sujets").select("*").order("position"),
+  ]);
+  if (d.error) throw d.error;
+  if (s.error) throw s.error;
+  return { d, s };
+}
+
 export async function loadAll() {
+  if (typeof navigator !== "undefined" && navigator.onLine === false) {
+    const cache = readCache();
+    if (cache) return { ...cache, fromCache: true };
+    throw Object.assign(new Error("Impossible de charger les données : connexion indisponible et aucun cache local."), { reseau: true });
+  }
   try {
-    const client = await getClient();
-    const [d, s] = await Promise.all([
-      client.from("domaines").select("*").order("position"),
-      client.from("sujets").select("*").order("position"),
-    ]);
-    if (d.error) throw d.error;
-    if (s.error) throw s.error;
+    const { d, s } = await avecDelai(chargerDistant(), DELAI_MS);
     writeCache(d.data, s.data);
     return { domaines: d.data, sujets: s.data, fromCache: false };
   } catch (e) {
     console.warn("Chargement distant impossible, utilisation du cache :", e);
     const cache = readCache();
     if (cache) return { ...cache, fromCache: true };
-    throw fail("Impossible de charger les données : connexion indisponible et aucun cache local.", e);
+    const reseau = estErreurReseau(e);
+    throw Object.assign(
+      fail(reseau ? "Impossible de charger les données : connexion indisponible et aucun cache local."
+        : `Impossible de charger les données : ${e?.message || "erreur inconnue"}`, e),
+      { reseau });
   }
 }
 

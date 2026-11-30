@@ -369,7 +369,10 @@ async function charger() {
     Object.assign(state, { domaines: data.domaines, sujets: data.sujets, fromCache: data.fromCache, echecChargement: false });
   } catch (e) {
     if (!state.domaines.length) state.echecChargement = true;
-    message("Impossible de joindre la base. Si le projet Supabase est en pause, réveille-le depuis supabase.com");
+    const pause = e.reseau && !state.domaines.length;
+    message(pause
+      ? "Impossible de joindre la base. Si le projet Supabase est en pause, réveille-le depuis supabase.com"
+      : e.message);
   }
   majHorsLigne();
   renderTree();
