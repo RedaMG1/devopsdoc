@@ -34,4 +34,4 @@ createServer(async (req, res) => {
   } catch {
     res.writeHead(404, { "Content-Type": "text/plain; charset=utf-8" }).end("Introuvable");
   }
-}).listen(PORT, () => console.log(`http://localhost:${PORT}`));
+}).listen(PORT, "127.0.0.1", () => console.log(`http://localhost:${PORT}`));

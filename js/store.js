@@ -1,9 +1,25 @@
 // Accès aux données (Supabase) avec cache local de secours.
-import { createClient } from "https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm";
 import { SUPABASE_URL, SUPABASE_KEY } from "./config.js";
 
 const CACHE_KEY = "carnet-devops-cache";
-const db = createClient(SUPABASE_URL, SUPABASE_KEY);
+export const SUPABASE_JS_URL = "https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.0/+esm";
+
+let clientPromise = null;
+/** Charge supabase-js à la demande (un échec n'empêche pas le démarrage de l'appli). */
+function getClient() {
+  clientPromise ??= import(SUPABASE_JS_URL)
+    .then(({ createClient }) => createClient(SUPABASE_URL, SUPABASE_KEY))
+    .catch((e) => { clientPromise = null; throw e; });
+  return clientPromise;
+}
+
+async function db() {
+  try {
+    return await getClient();
+  } catch (e) {
+    throw fail("Impossible de charger la bibliothèque de données (connexion indisponible ?).", e);
+  }
+}
 
 function readCache() {
   try {
@@ -26,15 +42,17 @@ function fail(message, error) {
 
 export async function loadAll() {
   try {
+    const client = await getClient();
     const [d, s] = await Promise.all([
-      db.from("domaines").select("*").order("position"),
-      db.from("sujets").select("*").order("position"),
+      client.from("domaines").select("*").order("position"),
+      client.from("sujets").select("*").order("position"),
     ]);
     if (d.error) throw d.error;
     if (s.error) throw s.error;
     writeCache(d.data, s.data);
     return { domaines: d.data, sujets: s.data, fromCache: false };
   } catch (e) {
+    console.warn("Chargement distant impossible, utilisation du cache :", e);
     const cache = readCache();
     if (cache) return { ...cache, fromCache: true };
     throw fail("Impossible de charger les données : connexion indisponible et aucun cache local.", e);
@@ -42,23 +60,23 @@ export async function loadAll() {
 }
 
 export async function createDomaine(nom, position = 0) {
-  const { data, error } = await db.from("domaines").insert({ nom, position }).select().single();
+  const { data, error } = await (await db()).from("domaines").insert({ nom, position }).select().single();
   if (error) throw fail("Impossible de créer le domaine.", error);
   return data;
 }
 
 export async function renameDomaine(id, nom) {
-  const { error } = await db.from("domaines").update({ nom }).eq("id", id);
+  const { error } = await (await db()).from("domaines").update({ nom }).eq("id", id);
   if (error) throw fail("Impossible de renommer le domaine.", error);
 }
 
 export async function deleteDomaine(id) {
-  const { error } = await db.from("domaines").delete().eq("id", id);
+  const { error } = await (await db()).from("domaines").delete().eq("id", id);
   if (error) throw fail("Impossible de supprimer le domaine.", error);
 }
 
 export async function createSujet(domaineId, titre, position = 0) {
-  const { data, error } = await db
+  const { data, error } = await (await db())
     .from("sujets")
     .insert({ domaine_id: domaineId, titre, position, etapes: [] })
     .select()
@@ -68,7 +86,7 @@ export async function createSujet(domaineId, titre, position = 0) {
 }
 
 export async function saveSujet(sujet) {
-  const { data, error } = await db
+  const { data, error } = await (await db())
     .from("sujets")
     .update({ titre: sujet.titre, etapes: sujet.etapes, updated_at: new Date().toISOString() })
     .eq("id", sujet.id)
@@ -79,6 +97,6 @@ export async function saveSujet(sujet) {
 }
 
 export async function deleteSujet(id) {
-  const { error } = await db.from("sujets").delete().eq("id", id);
+  const { error } = await (await db()).from("sujets").delete().eq("id", id);
   if (error) throw fail("Impossible de supprimer le sujet.", error);
 }

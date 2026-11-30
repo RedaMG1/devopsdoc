@@ -15,6 +15,7 @@ const state = {
   draft: null, // { id, titre, etapes } en mode édition
   original: "", // sérialisation du brouillon au début de l'édition
   requete: "",
+  echecChargement: false,
 };
 
 const $ = (id) => document.getElementById(id);
@@ -78,6 +79,10 @@ function renderTree() {
           r.extrait ? h("div", { class: "hit-extrait", textContent: r.extrait }) : null),
       );
     }
+    return;
+  }
+  if (state.echecChargement) {
+    tree.append(btn("Réessayer", charger, "primary"));
     return;
   }
   const parPos = (a, b) => (a.position ?? 0) - (b.position ?? 0);
@@ -170,7 +175,8 @@ async function actionNouveauSujet(d) {
 // ---------- Zone principale : lecture ----------
 
 function ouvrirSujet(id) {
-  if (id !== state.courant && !peutQuitter()) return;
+  if (id === state.courant && enEdition()) return; // déjà en cours d'édition
+  if (!peutQuitter()) return;
   const s = state.sujets.find((x) => x.id === id);
   if (!s) return;
   state.courant = id;
@@ -340,14 +346,19 @@ $("add-domaine").addEventListener("click", actionNouveauDomaine);
 $("export").addEventListener("click", exporter);
 window.addEventListener("beforeunload", (e) => { if (modifie()) e.preventDefault(); });
 
-(async function init() {
-  renderMain();
+async function charger() {
+  message("");
   try {
     const data = await loadAll();
-    Object.assign(state, { domaines: data.domaines, sujets: data.sujets, fromCache: data.fromCache });
+    Object.assign(state, { domaines: data.domaines, sujets: data.sujets, fromCache: data.fromCache, echecChargement: false });
     if (data.fromCache) message("Hors ligne : données du dernier chargement (modifications impossibles).", true);
   } catch (e) {
+    state.echecChargement = true;
     message(e.message);
   }
   renderTree();
-})();
+  renderMain();
+}
+
+renderMain();
+charger();
