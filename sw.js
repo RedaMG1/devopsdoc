@@ -1,5 +1,5 @@
 // Service worker du Carnet DevOps : coque applicative hors ligne.
-const CACHE = "carnet-v1";
+const CACHE = "carnet-v2";
 const CDN = "https://cdn.jsdelivr.net/npm/";
 const V = "@2.120.0/+esm";
 const CDN_URLS = [
@@ -13,6 +13,7 @@ const CDN_URLS = [
 const APP_FILES = [
   "./", "./index.html", "./styles.css", "./manifest.webmanifest",
   "./js/app.js", "./js/model.js", "./js/store.js", "./js/config.js",
+  "./js/dom.js", "./js/dialog.js", "./js/theme.js",
   "./icons/icon.svg", "./icons/icon-192.png", "./icons/icon-512.png",
 ];
 

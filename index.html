@@ -1,10 +1,14 @@
 <!doctype html>
-<html lang="fr">
+<html lang="fr" data-theme="sombre">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Carnet DevOps</title>
-  <meta name="theme-color" content="#1e1e24">
+  <meta name="theme-color" content="#0f1117">
+  <script>
+    // Applique le thème mémorisé avant l'affichage (évite un flash de couleurs).
+    try { var t = localStorage.getItem("carnet-theme"); if (t) document.documentElement.dataset.theme = t; } catch (e) {}
+  </script>
   <link rel="manifest" href="./manifest.webmanifest">
   <link rel="icon" href="./icons/icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="./icons/icon-192.png">
@@ -12,18 +16,33 @@
 </head>
 <body>
   <aside id="sidebar">
-    <h1>Carnet DevOps</h1>
-    <input id="search" type="search" placeholder="Rechercher…" autocomplete="off">
+    <div class="brand">
+      <div class="brand-logo" aria-hidden="true">&gt;_</div>
+      <div>
+        <div class="brand-name">Carnet DevOps</div>
+        <div class="brand-sub">Mes notes et commandes</div>
+      </div>
+    </div>
+    <label class="search">
+      <span class="search-ico" id="search-ico"></span>
+      <input id="search" type="search" placeholder="Rechercher…" autocomplete="off" aria-label="Rechercher">
+      <kbd>Ctrl K</kbd>
+    </label>
     <nav id="tree" aria-label="Domaines et sujets"></nav>
-    <div class="side-actions">
-      <button id="add-domaine" type="button">+ Domaine</button>
-      <button id="export" type="button">⬇ Exporter tout</button>
+    <div class="side-foot">
+      <div class="themes" id="themes" role="radiogroup" aria-label="Thème"></div>
+      <div class="side-actions">
+        <button id="add-domaine" type="button" class="btn primary"></button>
+        <button id="export" type="button" class="btn ghost" title="Exporter toutes les notes (JSON)"></button>
+      </div>
     </div>
   </aside>
   <main id="main">
-    <div id="offline-banner" role="status" hidden>Hors ligne — lecture seule</div>
-    <div id="status" role="status"></div>
-    <div id="content"></div>
+    <div class="main-inner">
+      <div id="offline-banner" role="status" hidden></div>
+      <div id="status" role="status"></div>
+      <div id="content"></div>
+    </div>
   </main>
   <script type="module" src="./js/app.js"></script>
 </body>

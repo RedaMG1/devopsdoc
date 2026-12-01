@@ -1,0 +1,53 @@
+// Petits utilitaires DOM : création d'éléments (jamais d'innerHTML) et icônes SVG.
+
+/** Création d'éléments DOM (textContent uniquement : jamais d'innerHTML). */
+export function h(tag, props = {}, ...children) {
+  const el = document.createElement(tag);
+  for (const [k, v] of Object.entries(props)) {
+    if (k === "class") el.className = v;
+    else if (k.startsWith("on")) el.addEventListener(k.slice(2), v);
+    else el[k] = v;
+  }
+  for (const c of children) if (c != null && c !== false) el.append(c);
+  return el;
+}
+
+const SVG = "http://www.w3.org/2000/svg";
+
+// Tracés d'icônes (grille 24×24, trait). Chaîne = <path d>, objet = autre forme.
+const ICONES = {
+  search: [{ t: "circle", cx: 11, cy: 11, r: 7 }, "m20 20-3.6-3.6"],
+  chevron: ["m9 6 6 6-6 6"],
+  up: ["m6 15 6-6 6 6"],
+  down: ["m6 9 6 6 6-6"],
+  plus: ["M12 5v14", "M5 12h14"],
+  pencil: ["M16.9 3.6a2.1 2.1 0 0 1 3 3L8 18.5 4 20l1.5-4Z"],
+  trash: ["M4 7h16", "M10 11v6", "M14 11v6", "M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12", "M9 7V5a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"],
+  copy: [{ t: "rect", x: 9, y: 9, width: 12, height: 12, rx: 2 }, "M5 15H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v1"],
+  check: ["m5 12 5 5L20 7"],
+  download: ["M12 4v11", "m7 10 5 5 5-5", "M5 20h14"],
+  folder: ["M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"],
+  file: ["M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8Z", "M14 3v5h5", "M9 13h6", "M9 17h4"],
+  terminal: ["m5 8 4 4-4 4", "M12 17h7"],
+  text: ["M5 6h14", "M5 11h14", "M5 16h9"],
+  x: ["M6 6l12 12", "M18 6 6 18"],
+  alert: ["M12 9v4", "M12 17h.01", "M10.3 3.9 2.5 17.5A2 2 0 0 0 4.2 20.5h15.6a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0Z"],
+  refresh: ["M20 11a8 8 0 0 0-14.6-4.5L4 8", "M4 4v4h4", "M4 13a8 8 0 0 0 14.6 4.5L20 16", "M20 20v-4h-4"],
+  save: ["M5 4h11l3 3v12a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1Z", "M8 4v5h7V4", "M8 20v-6h8v6"],
+};
+
+/** Icône SVG décorative (aria-hidden). */
+export function icon(nom, taille = 16) {
+  const svg = document.createElementNS(SVG, "svg");
+  for (const [k, v] of Object.entries({
+    viewBox: "0 0 24 24", width: taille, height: taille, fill: "none", stroke: "currentColor",
+    "stroke-width": 2, "stroke-linecap": "round", "stroke-linejoin": "round", "aria-hidden": "true", class: "ico",
+  })) svg.setAttribute(k, v);
+  for (const forme of ICONES[nom] ?? []) {
+    const el = document.createElementNS(SVG, typeof forme === "string" ? "path" : forme.t);
+    if (typeof forme === "string") el.setAttribute("d", forme);
+    else for (const [k, v] of Object.entries(forme)) if (k !== "t") el.setAttribute(k, v);
+    svg.append(el);
+  }
+  return svg;
+}
