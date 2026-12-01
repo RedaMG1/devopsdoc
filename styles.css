@@ -42,6 +42,61 @@
   --warn-bg: #fff4e0; --warn-fg: #8a5200; --shadow: 0 24px 60px rgba(60, 40, 20, .18);
   color-scheme: light;
 }
+[data-theme="violet"] {
+  --bg: #13101c; --sidebar: #0e0b15; --panel: #1b1727; --panel-2: #221d31;
+  --line: #2c2640; --line-2: #3a3254; --text: #ece8f7; --muted: #9b92b5; --faint: #6b6385;
+  --accent: #b794ff; --accent-ink: #170d2b; --accent-soft: rgba(183, 148, 255, .14);
+  --danger: #ff7a9a; --danger-soft: rgba(255, 122, 154, .12);
+  --code-bg: #0c0a12; --code-head: #14111d; --code-fg: #e2dcf2; --code-line: #262036;
+}
+[data-theme="braise"] {
+  --bg: #15100d; --sidebar: #100c0a; --panel: #1e1713; --panel-2: #261d18;
+  --line: #33271f; --line-2: #45352a; --text: #f3e9e1; --muted: #b09a89; --faint: #7c6a5c;
+  --accent: #ff8a4c; --accent-ink: #2a1206; --accent-soft: rgba(255, 138, 76, .14);
+  --danger: #ff6b6b; --danger-soft: rgba(255, 107, 107, .12);
+  --code-bg: #0d0907; --code-head: #17110d; --code-fg: #f0e2d6; --code-line: #2a201a;
+}
+[data-theme="minuit"] {
+  --bg: #0a0e1f; --sidebar: #070a17; --panel: #10162d; --panel-2: #151c38;
+  --line: #1e2748; --line-2: #2a355e; --text: #e3e8fb; --muted: #8c97bf; --faint: #5d6890;
+  --accent: #fbbf24; --accent-ink: #241800; --accent-soft: rgba(251, 191, 36, .13);
+  --danger: #fb7185; --danger-soft: rgba(251, 113, 133, .12);
+  --code-bg: #060917; --code-head: #0c1124; --code-fg: #dfe5fa; --code-line: #1a2240;
+}
+[data-theme="graphite"] {
+  --bg: #161618; --sidebar: #111113; --panel: #1d1d20; --panel-2: #242428;
+  --line: #2e2e33; --line-2: #3d3d44; --text: #ededf0; --muted: #a0a0aa; --faint: #6c6c76;
+  --accent: #e8e8ec; --accent-ink: #111113; --accent-soft: rgba(232, 232, 236, .1);
+  --danger: #ff6b6b; --danger-soft: rgba(255, 107, 107, .12);
+  --code-bg: #0e0e10; --code-head: #161618; --code-fg: #e4e4e8; --code-line: #26262b;
+}
+[data-theme="rose"] {
+  --bg: #fbf5f7; --sidebar: #fffafc; --panel: #ffffff; --panel-2: #f7ecf0;
+  --line: #f0dde4; --line-2: #e6c9d4; --text: #2b1a21; --muted: #7a5a67; --faint: #a98a97;
+  --accent: #d6336c; --accent-ink: #ffffff; --accent-soft: rgba(214, 51, 108, .09);
+  --danger: #c92a2a; --danger-soft: rgba(201, 42, 42, .08);
+  --code-bg: #21161b; --code-head: #2b1d23; --code-fg: #f5e6ec; --code-line: #3a2830;
+  --warn-bg: #fff4e0; --warn-fg: #8a5200; --shadow: 0 24px 60px rgba(70, 20, 40, .16);
+  color-scheme: light;
+}
+[data-theme="menthe"] {
+  --bg: #f2f8f5; --sidebar: #fafdfb; --panel: #ffffff; --panel-2: #e9f3ee;
+  --line: #d8e9e0; --line-2: #c3dccf; --text: #14261d; --muted: #4f6b5d; --faint: #85a394;
+  --accent: #0f9d6e; --accent-ink: #ffffff; --accent-soft: rgba(15, 157, 110, .1);
+  --danger: #d64545; --danger-soft: rgba(214, 69, 69, .08);
+  --code-bg: #0f1d17; --code-head: #15261e; --code-fg: #e0f2e9; --code-line: #213a2e;
+  --warn-bg: #fff7e6; --warn-fg: #9a5b00; --shadow: 0 24px 60px rgba(15, 50, 35, .16);
+  color-scheme: light;
+}
+[data-theme="lavande"] {
+  --bg: #f5f3fb; --sidebar: #fcfbff; --panel: #ffffff; --panel-2: #eeebf8;
+  --line: #e2ddf2; --line-2: #d0c9e9; --text: #1d1830; --muted: #5f5880; --faint: #9790b3;
+  --accent: #6d4aff; --accent-ink: #ffffff; --accent-soft: rgba(109, 74, 255, .1);
+  --danger: #d64545; --danger-soft: rgba(214, 69, 69, .08);
+  --code-bg: #15121f; --code-head: #1d1929; --code-fg: #e9e5f7; --code-line: #2b2540;
+  --warn-bg: #fff7e6; --warn-fg: #9a5b00; --shadow: 0 24px 60px rgba(40, 25, 90, .16);
+  color-scheme: light;
+}
 :root { --mono: "Cascadia Code", "JetBrains Mono", "Fira Code", Consolas, monospace; --radius: 10px; }
 
 /* ---------- Base ---------- */
@@ -167,8 +222,8 @@ kbd {
 }
 
 .side-foot { border-top: 1px solid var(--line); padding: 12px 14px 14px; display: grid; gap: 12px; }
-.themes { display: flex; align-items: center; gap: 8px; }
-.themes-label { color: var(--faint); font-size: 12px; margin-right: auto; }
+.themes { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.themes-label { color: var(--faint); font-size: 12px; flex-basis: 100%; }
 .swatch {
   width: 20px; height: 20px; border-radius: 50%; border: 2px solid var(--line-2); padding: 0;
   transition: transform .1s, border-color .15s;
@@ -218,6 +273,29 @@ kbd {
 .etape-body > h3 { margin: 0 0 10px; font-size: 16.5px; letter-spacing: -.01em; }
 .bloc { margin: 10px 0; }
 .texte { white-space: pre-wrap; word-break: break-word; color: var(--text); line-height: 1.7; }
+
+/* Sous-étapes (1.1, 1.2…) */
+.sous-etapes { list-style: none; margin: 14px 0 0; padding: 0 0 0 14px; border-left: 2px solid var(--line); display: grid; gap: 18px; }
+.sous-etape { display: grid; grid-template-columns: auto 1fr; gap: 10px; align-items: start; }
+.sous-num {
+  min-width: 34px; height: 22px; padding: 0 6px; border-radius: 6px; display: grid; place-items: center; margin-top: 1px;
+  font: 700 11.5px/1 var(--mono); color: var(--accent); background: var(--accent-soft);
+}
+.sous-body { min-width: 0; }
+.sous-body > h4 { margin: 0 0 6px; font-size: 15px; font-weight: 600; }
+.sous-body > .bloc:first-of-type { margin-top: 6px; }
+
+/* Checklist */
+.checklist { border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel); padding: 10px 12px; }
+.checklist-head { display: flex; align-items: center; gap: 6px; color: var(--muted); font-size: 12px; font-weight: 600; letter-spacing: .03em; text-transform: uppercase; margin-bottom: 6px; }
+.checklist-head .ico { color: var(--accent); }
+.taches-count { margin-left: auto; font: 600 12px/1 var(--mono); color: var(--accent); text-transform: none; }
+.taches { list-style: none; margin: 0; padding: 0; }
+.taches li label { display: flex; align-items: flex-start; gap: 10px; padding: 5px 4px; border-radius: 6px; cursor: pointer; }
+.taches li label:hover { background: var(--panel-2); }
+.taches li.fait span { color: var(--faint); text-decoration: line-through; }
+input[type="checkbox"] { padding: 0; accent-color: var(--accent); width: 16px; height: 16px; margin: 3px 0 0; flex: none; cursor: pointer; }
+input[type="checkbox"]:disabled { cursor: not-allowed; }
 
 /* Bloc commande façon terminal */
 .cmd { border: 1px solid var(--code-line); border-radius: var(--radius); overflow: hidden; background: var(--code-bg); }
@@ -273,10 +351,19 @@ kbd {
   display: inline-flex; align-items: center; gap: 5px; font-size: 11.5px; font-weight: 600; letter-spacing: .03em;
   text-transform: uppercase; color: var(--muted); background: var(--panel-2); border-radius: 6px; padding: 3px 8px;
 }
-.chip.cmd-chip { color: var(--accent); background: var(--accent-soft); }
+.chip.chip-commande, .chip.chip-taches { color: var(--accent); background: var(--accent-soft); }
+.card.sub { background: var(--panel-2); padding: 12px; }
+.card.sub input:not([type="checkbox"]), .card.sub textarea:not(.mono) { background: var(--panel); }
+.taches-edit { display: grid; gap: 6px; }
+.tache-edit { display: flex; align-items: center; gap: 8px; }
+.tache-edit input[type="checkbox"] { margin: 0; }
+.tache-edit input:not([type="checkbox"]) { flex: 1; height: 34px; }
+.tache-edit.fait input:not([type="checkbox"]) { color: var(--faint); text-decoration: line-through; }
+.tache-edit .btn { width: 28px; height: 28px; padding: 0; }
+.taches-edit > .btn { justify-self: start; margin-top: 2px; }
 .bloc-edit textarea { width: 100%; min-height: 64px; resize: vertical; line-height: 1.6; overflow: hidden; }
 textarea.mono { font: 13px/1.65 var(--mono); background: var(--code-bg); color: var(--code-fg); border-color: var(--code-line); }
-.adders { display: flex; gap: 8px; margin-top: 12px; }
+.adders { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
 .add-etape { width: 100%; height: 40px; margin-left: 48px; width: calc(100% - 48px); }
 .save-bar {
   position: sticky; bottom: 0; z-index: 2; display: flex; align-items: center; gap: 8px; margin-top: 24px; padding: 12px 0;

@@ -4,8 +4,15 @@ export const THEMES = [
   { id: "sombre", nom: "Sombre", fond: "#0f1117", accent: "#7aa2ff" },
   { id: "ocean", nom: "Océan", fond: "#0b1620", accent: "#2dd4bf" },
   { id: "terminal", nom: "Terminal", fond: "#050805", accent: "#39ff88" },
+  { id: "violet", nom: "Nuit violette", fond: "#13101c", accent: "#b794ff" },
+  { id: "braise", nom: "Braise", fond: "#15100d", accent: "#ff8a4c" },
+  { id: "minuit", nom: "Minuit", fond: "#0a0e1f", accent: "#fbbf24" },
+  { id: "graphite", nom: "Graphite", fond: "#161618", accent: "#e8e8ec" },
   { id: "clair", nom: "Clair", fond: "#f6f7f9", accent: "#3b6ef5" },
   { id: "sable", nom: "Sable", fond: "#f5f1ea", accent: "#c2622d" },
+  { id: "rose", nom: "Rose", fond: "#fbf5f7", accent: "#d6336c" },
+  { id: "menthe", nom: "Menthe", fond: "#f2f8f5", accent: "#0f9d6e" },
+  { id: "lavande", nom: "Lavande", fond: "#f5f3fb", accent: "#6d4aff" },
 ];
 
 const CLE = "carnet-theme";

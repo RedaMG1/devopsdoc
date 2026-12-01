@@ -2,18 +2,18 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   normalizeEtapes, cleanCommand, normalizeText, searchNotes,
-  moveItem, buildExport, exportFilename,
+  moveItem, buildExport, exportFilename, texteBloc, compterTaches, compterCommandes, basculerTache,
 } from "../js/model.js";
 
 test("normalizeEtapes : entrées invalides", () => {
   assert.deepEqual(normalizeEtapes(null), []);
   assert.deepEqual(normalizeEtapes("x"), []);
-  assert.deepEqual(normalizeEtapes([{}]), [{ titre: "", blocs: [] }]);
+  assert.deepEqual(normalizeEtapes([{}]), [{ titre: "", blocs: [], sousEtapes: [] }]);
 });
 
 test("normalizeEtapes : ignore les blocs de type inconnu", () => {
   const raw = [{ titre: "A", blocs: [{ type: "commande", contenu: "ls" }, { type: "video" }] }];
-  assert.deepEqual(normalizeEtapes(raw), [{ titre: "A", blocs: [{ type: "commande", contenu: "ls" }] }]);
+  assert.deepEqual(normalizeEtapes(raw), [{ titre: "A", blocs: [{ type: "commande", contenu: "ls" }], sousEtapes: [] }]);
 });
 
 test("cleanCommand", () => {
@@ -73,4 +73,59 @@ test("buildExport trie par position", () => {
 
 test("exportFilename", () => {
   assert.equal(exportFilename(new Date(2026, 10, 30)), "carnet-devops-2026-11-30.json");
+});
+
+test("normalizeEtapes : sous-étapes et checklists", () => {
+  const raw = [{
+    titre: "VM",
+    blocs: [{ type: "taches", items: [{ texte: "Créer", fait: true }, { texte: 3, fait: "oui" }, null] }],
+    sousEtapes: [{ titre: "Réseau", blocs: [{ type: "commande", contenu: "ip a" }, { type: "video" }], sousEtapes: [{}] }, "x"],
+  }];
+  assert.deepEqual(normalizeEtapes(raw), [{
+    titre: "VM",
+    blocs: [{ type: "taches", items: [{ texte: "Créer", fait: true }, { texte: "", fait: false }] }],
+    sousEtapes: [{ titre: "Réseau", blocs: [{ type: "commande", contenu: "ip a" }] }],
+  }]);
+  assert.deepEqual(normalizeEtapes([{ blocs: [{ type: "taches" }] }])[0].blocs, [{ type: "taches", items: [] }]);
+});
+
+const riche = normalizeEtapes([{
+  titre: "VM",
+  blocs: [{ type: "commande", contenu: "a" }, { type: "taches", items: [{ texte: "Créer la VM", fait: true }, { texte: "Ouvrir 6443", fait: false }] }],
+  sousEtapes: [{ titre: "Swap", blocs: [{ type: "commande", contenu: "sudo swapoff -a" }, { type: "taches", items: [{ texte: "Vérifier", fait: false }] }] }],
+}]);
+
+test("texteBloc, compterTaches, compterCommandes", () => {
+  assert.equal(texteBloc({ type: "texte", contenu: "x" }), "x");
+  assert.equal(texteBloc(riche[0].blocs[1]), "Créer la VM\nOuvrir 6443");
+  assert.deepEqual(compterTaches(riche), { faites: 1, total: 3 });
+  assert.equal(compterCommandes(riche), 2);
+  assert.deepEqual(compterTaches([]), { faites: 0, total: 0 });
+});
+
+test("basculerTache : étape et sous-étape, sans muter l'original", () => {
+  const a = basculerTache(riche, { etape: 0, sous: null, bloc: 1, item: 1 });
+  assert.equal(a[0].blocs[1].items[1].fait, true);
+  assert.equal(riche[0].blocs[1].items[1].fait, false);
+  const b = basculerTache(riche, { etape: 0, sous: 0, bloc: 1, item: 0 });
+  assert.equal(b[0].sousEtapes[0].blocs[1].items[0].fait, true);
+  assert.equal(riche[0].sousEtapes[0].blocs[1].items[0].fait, false);
+  // Chemin invalide ou bloc qui n'est pas une checklist : rien ne change.
+  assert.deepEqual(basculerTache(riche, { etape: 0, sous: null, bloc: 0, item: 0 }), riche);
+  assert.deepEqual(basculerTache(riche, { etape: 5, sous: null, bloc: 0, item: 0 }), riche);
+  assert.deepEqual(basculerTache(riche, { etape: 0, sous: 3, bloc: 0, item: 0 }), riche);
+});
+
+test("searchNotes : sous-étapes et tâches", () => {
+  const ss = [{ id: "s2", domaine_id: "d1", titre: "Setup", etapes: riche }];
+  assert.equal(searchNotes(domaines, ss, "swapoff").length, 1);
+  assert.equal(searchNotes(domaines, ss, "swap").length, 1);
+  const r = searchNotes(domaines, ss, "6443");
+  assert.equal(r.length, 1);
+  assert.match(r[0].extrait, /6443/);
+});
+
+test("buildExport garde sous-étapes et checklists", () => {
+  const out = buildExport(domaines, [{ id: "s2", domaine_id: "d1", titre: "Setup", position: 0, etapes: riche }], new Date(2026, 11, 1));
+  assert.deepEqual(out.domaines[0].sujets[0].etapes, riche);
 });

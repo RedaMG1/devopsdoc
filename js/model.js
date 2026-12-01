@@ -1,14 +1,62 @@
 // Logique pure du carnet (aucun import, aucun accès DOM).
 
-/** Normalise des étapes potentiellement malformées. */
+const estObjet = (x) => x !== null && typeof x === "object" && !Array.isArray(x);
+const chaine = (x) => (typeof x === "string" ? x : "");
+const TYPES_BLOC = ["texte", "commande", "taches"];
+
+function normalizeBlocs(raw) {
+  return (Array.isArray(raw) ? raw : [])
+    .filter((b) => estObjet(b) && TYPES_BLOC.includes(b.type))
+    .map((b) => (b.type === "taches"
+      ? { type: "taches", items: (Array.isArray(b.items) ? b.items : []).filter(estObjet).map((t) => ({ texte: chaine(t.texte), fait: t.fait === true })) }
+      : { type: b.type, contenu: chaine(b.contenu) }));
+}
+
+/**
+ * Normalise des étapes potentiellement malformées.
+ * Étape = { titre, blocs, sousEtapes: [{ titre, blocs }] } ; un seul niveau de sous-étapes.
+ * Bloc = { type: "texte"|"commande", contenu } | { type: "taches", items: [{ texte, fait }] }.
+ */
 export function normalizeEtapes(raw) {
   if (!Array.isArray(raw)) return [];
-  return raw.filter((e) => e && typeof e === "object").map((e) => ({
-    titre: typeof e.titre === "string" ? e.titre : "",
-    blocs: (Array.isArray(e.blocs) ? e.blocs : [])
-      .filter((b) => b && (b.type === "texte" || b.type === "commande"))
-      .map((b) => ({ type: b.type, contenu: typeof b.contenu === "string" ? b.contenu : "" })),
+  return raw.filter(estObjet).map((e) => ({
+    titre: chaine(e.titre),
+    blocs: normalizeBlocs(e.blocs),
+    sousEtapes: (Array.isArray(e.sousEtapes) ? e.sousEtapes : []).filter(estObjet)
+      .map((s) => ({ titre: chaine(s.titre), blocs: normalizeBlocs(s.blocs) })),
   }));
+}
+
+/** Étapes et sous-étapes à plat (étapes normalisées). */
+const parties = (etapes) => etapes.flatMap((e) => [e, ...e.sousEtapes]);
+
+/** Texte cherchable d'un bloc. */
+export function texteBloc(b) {
+  return b.type === "taches" ? b.items.map((t) => t.texte).join("\n") : b.contenu;
+}
+
+/** Nombre de tâches cochées / total (étapes normalisées). */
+export function compterTaches(etapes) {
+  const items = parties(etapes).flatMap((p) => p.blocs).filter((b) => b.type === "taches").flatMap((b) => b.items);
+  return { faites: items.filter((t) => t.fait).length, total: items.length };
+}
+
+/** Nombre de blocs commande (étapes normalisées). */
+export function compterCommandes(etapes) {
+  return parties(etapes).flatMap((p) => p.blocs).filter((b) => b.type === "commande").length;
+}
+
+/**
+ * Inverse la case `item` du bloc checklist `bloc` de l'étape `etape` (ou de sa sous-étape `sous`).
+ * Renvoie une copie ; chemin invalide = copie inchangée.
+ */
+export function basculerTache(etapes, { etape, sous = null, bloc, item }) {
+  const copie = structuredClone(etapes);
+  const e = copie[etape];
+  const partie = e && (sous === null ? e : e.sousEtapes[sous]);
+  const t = partie?.blocs[bloc]?.type === "taches" ? partie.blocs[bloc].items[item] : undefined;
+  if (t) t.fait = !t.fait;
+  return copie;
 }
 
 /** Normalise les fins de ligne, retire par ligne les espaces de fin et un `$ ` initial (pas `# `, commentaire shell/YAML), puis les lignes vides aux extrémités. */
@@ -35,9 +83,11 @@ export function searchNotes(domaines, sujets, query) {
   for (const s of sujets) {
     const domaineNom = domaines.find((d) => d.id === s.domaine_id)?.nom ?? "";
     const etapes = normalizeEtapes(s.etapes);
-    const contenus = etapes.flatMap((e) => e.blocs.map((b) => b.contenu));
+    const toutes = parties(etapes);
+    // Un élément par tâche (pas la checklist entière) pour un extrait précis.
+    const contenus = toutes.flatMap((p) => p.blocs.flatMap((b) => (b.type === "taches" ? b.items.map((t) => t.texte) : [b.contenu])));
     const haystack = normalizeText(
-      [domaineNom, s.titre, ...etapes.map((e) => e.titre), ...contenus].join("\n"),
+      [domaineNom, s.titre, ...toutes.map((p) => p.titre), ...contenus].join("\n"),
     );
     if (!mots.every((m) => haystack.includes(m))) continue;
     const hit = contenus.find((c) => normalizeText(c).includes(mots[0]));

@@ -1,6 +1,7 @@
 // Interface du carnet : arbre, lecture, édition, recherche, export, thèmes.
 import {
   normalizeEtapes, cleanCommand, searchNotes, moveItem, buildExport, exportFilename,
+  compterTaches, compterCommandes, basculerTache,
 } from "./model.js";
 import {
   loadAll, saveCache, createDomaine, renameDomaine, deleteDomaine, createSujet, saveSujet, deleteSujet,
@@ -86,6 +87,45 @@ const modifie = () => enEdition() && JSON.stringify(state.draft) !== state.origi
 const parPos = (a, b) => (a.position ?? 0) - (b.position ?? 0);
 const pluriel = (n, mot) => `${n} ${mot}${n > 1 ? "s" : ""}`;
 
+// ---------- Reprise après rafraîchissement ----------
+
+const CLE_SESSION = "carnet-session";
+let scrollARestaurer = null; // position de défilement à remettre après le premier rendu complet
+let brouillonRestaure = false; // vrai jusqu'au premier chargement après restauration d'un brouillon
+
+/** Mémorise où on en est (sujet, domaines dépliés, brouillon, défilement). */
+function memoriserSession() {
+  if (!state.pret) return; // ne pas écraser la session mémorisée avant de l'avoir restaurée
+  try {
+    localStorage.setItem(CLE_SESSION, JSON.stringify({
+      courant: state.courant,
+      ouverts: [...state.ouverts],
+      draft: state.draft,
+      original: state.draft ? state.original : "",
+      scroll: $("main").scrollTop,
+    }));
+  } catch { /* stockage indisponible ou plein : pas de reprise */ }
+}
+
+function restaurerSession() {
+  try {
+    const s = JSON.parse(localStorage.getItem(CLE_SESSION) ?? "null");
+    if (!s || typeof s !== "object") return;
+    state.courant = typeof s.courant === "string" ? s.courant : null;
+    state.ouverts = new Set(Array.isArray(s.ouverts) ? s.ouverts.filter((x) => typeof x === "string") : []);
+    const d = s.draft;
+    if (d && typeof d === "object" && d.id === state.courant && typeof s.original === "string") {
+      state.draft = { id: d.id, updated_at: d.updated_at ?? null, titre: typeof d.titre === "string" ? d.titre : "", etapes: normalizeEtapes(d.etapes) };
+      state.original = s.original;
+      brouillonRestaure = true;
+    }
+    if (typeof s.scroll === "number" && s.scroll > 0) scrollARestaurer = s.scroll;
+  } catch { /* session illisible : on repart de l'accueil */ }
+}
+
+let minuteurSession = 0;
+const memoriserBientot = () => { clearTimeout(minuteurSession); minuteurSession = setTimeout(memoriserSession, 300); };
+
 /** Demande confirmation si des modifications non enregistrées seraient perdues. */
 async function peutQuitter() {
   if (!modifie()) return true;
@@ -137,6 +177,7 @@ function renderTree() {
           onclick: () => {
             if (ouvert) state.ouverts.delete(d.id); else state.ouverts.add(d.id);
             renderTree();
+            memoriserSession();
           },
         }, h("span", { class: "chev" }, icon("chevron", 14)), h("span", { class: "folder" }, icon("folder", 15)),
         h("span", { class: "domaine-nom", textContent: d.nom }), h("span", { class: "count", textContent: sujets.length })),
@@ -242,7 +283,58 @@ function crumb(sujet) {
   return h("div", { class: "crumb" }, icon("folder", 14), h("span", { textContent: domaineDe(sujet)?.nom ?? "" }));
 }
 
-function renderBloc(bloc) {
+const texteTaches = ({ faites, total }) => `${faites}/${total} tâches faites`;
+
+// Cocher une case enregistre tout de suite. Les enregistrements passent en file pour que des clics
+// rapides ne se marchent pas dessus (chacun repart du dernier updated_at connu).
+let fileTaches = Promise.resolve();
+const etapesConfirmees = new Map(); // id du sujet → étapes telles qu'enregistrées en base
+
+function basculer(chemin, li, compteur) {
+  const s = sujetCourant();
+  if (!s || lectureSeule()) return;
+  const id = s.id;
+  if (!etapesConfirmees.has(id)) etapesConfirmees.set(id, s.etapes);
+  s.etapes = basculerTache(normalizeEtapes(s.etapes), chemin);
+  // Mise à jour sur place (pas de re-rendu : le focus et la position restent).
+  const bloc = (chemin.sous === null ? s.etapes[chemin.etape] : s.etapes[chemin.etape].sousEtapes[chemin.sous]).blocs[chemin.bloc];
+  li.classList.toggle("fait", bloc.items[chemin.item].fait);
+  compteur.textContent = `${bloc.items.filter((t) => t.fait).length}/${bloc.items.length}`;
+  const meta = document.querySelector(".meta-taches");
+  if (meta) meta.textContent = texteTaches(compterTaches(s.etapes));
+  fileTaches = fileTaches.then(async () => {
+    const cur = state.sujets.find((x) => x.id === id);
+    if (!cur) return;
+    try {
+      const saved = await saveSujet({ id, updated_at: cur.updated_at, titre: cur.titre, etapes: cur.etapes });
+      cur.updated_at = saved.updated_at;
+      etapesConfirmees.set(id, saved.etapes);
+      majCache();
+    } catch (e) {
+      cur.etapes = etapesConfirmees.get(id) ?? cur.etapes;
+      message(`Case non enregistrée : ${e.message || "erreur inconnue."}`);
+      if (!enEdition()) renderMain();
+    }
+  });
+}
+
+function renderTaches(bloc, chemin) {
+  const compteur = h("span", { class: "taches-count", textContent: `${bloc.items.filter((t) => t.fait).length}/${bloc.items.length}` });
+  const liste = h("ul", { class: "taches" });
+  bloc.items.forEach((t, item) => {
+    const li = h("li", { class: t.fait ? "fait" : "" });
+    const cb = h("input", { type: "checkbox", checked: t.fait, disabled: lectureSeule() });
+    cb.addEventListener("change", () => basculer({ ...chemin, item }, li, compteur));
+    li.append(h("label", {}, cb, h("span", { textContent: t.texte || "(tâche sans texte)" })));
+    liste.append(li);
+  });
+  return h("div", { class: "bloc checklist" },
+    h("div", { class: "checklist-head" }, icon("list", 13), h("span", { textContent: "Checklist" }), compteur),
+    bloc.items.length ? liste : h("div", { class: "empty", textContent: "Checklist vide." }));
+}
+
+function renderBloc(bloc, chemin) {
+  if (bloc.type === "taches") return renderTaches(bloc, chemin);
   if (bloc.type === "commande") {
     const libelle = h("span", { textContent: "Copier" });
     const copier = h("button", { type: "button", class: "copy", title: "Copier la commande" }, icon("copy", 14), libelle);
@@ -278,40 +370,54 @@ function dateFr(iso) {
 
 function renderLecture(sujet) {
   const etapes = normalizeEtapes(sujet.etapes);
-  const nbCmd = etapes.reduce((n, e) => n + e.blocs.filter((b) => b.type === "commande").length, 0);
+  const nbCmd = compterCommandes(etapes);
+  const taches = compterTaches(etapes);
   const modifieLe = dateFr(sujet.updated_at);
+  const sep = () => h("span", { textContent: "·" });
   const root = h("div", {},
     h("header", { class: "page-head" },
       crumb(sujet),
       h("div", { class: "head-row" },
         h("h1", { textContent: sujet.titre }),
         h("div", { class: "toolbar" },
-          bouton({ ico: "pencil", label: "Modifier", onclick: () => { commencerEdition(); renderMain(); }, edit: true }))),
+          bouton({ ico: "pencil", label: "Modifier", onclick: editer, edit: true }))),
       h("div", { class: "meta" },
-        h("span", { textContent: pluriel(etapes.length, "étape") }), h("span", { textContent: "·" }),
+        h("span", { textContent: pluriel(etapes.length, "étape") }), sep(),
         h("span", { textContent: pluriel(nbCmd, "commande") }),
-        modifieLe ? h("span", { textContent: "·" }) : null,
+        taches.total ? sep() : null,
+        taches.total ? h("span", { class: "meta-taches", textContent: texteTaches(taches) }) : null,
+        modifieLe ? sep() : null,
         modifieLe ? h("span", { textContent: `modifié le ${modifieLe}` }) : null)));
   if (!etapes.length) {
     root.append(h("div", { class: "vide" },
       h("p", { textContent: "Ce sujet est vide." }),
-      bouton({ ico: "plus", label: "Ajouter des étapes", cls: "primary", onclick: () => { commencerEdition(); renderMain(); }, edit: true })));
+      bouton({ ico: "plus", label: "Ajouter des étapes", cls: "primary", onclick: editer, edit: true })));
     return root;
   }
   const liste = h("ol", { class: "etapes" });
   etapes.forEach((e, i) => {
-    liste.append(h("li", { class: "etape" },
-      h("div", { class: "num", textContent: i + 1 }),
-      h("div", { class: "etape-body" },
-        h("h3", { textContent: e.titre || `Étape ${i + 1}` }), ...e.blocs.map(renderBloc))));
+    const corps = h("div", { class: "etape-body" },
+      h("h3", { textContent: e.titre || `Étape ${i + 1}` }),
+      ...e.blocs.map((b, j) => renderBloc(b, { etape: i, sous: null, bloc: j })));
+    if (e.sousEtapes.length) {
+      const sous = h("ol", { class: "sous-etapes" });
+      e.sousEtapes.forEach((se, k) => {
+        sous.append(h("li", { class: "sous-etape" },
+          h("div", { class: "sous-num", textContent: `${i + 1}.${k + 1}` }),
+          h("div", { class: "sous-body" },
+            h("h4", { textContent: se.titre || `Sous-étape ${i + 1}.${k + 1}` }),
+            ...se.blocs.map((b, j) => renderBloc(b, { etape: i, sous: k, bloc: j })))));
+      });
+      corps.append(sous);
+    }
+    liste.append(h("li", { class: "etape" }, h("div", { class: "num", textContent: i + 1 }), corps));
   });
   root.append(liste);
   return root;
 }
 
 function renderAccueil() {
-  const nbCmd = state.sujets.reduce((n, s) =>
-    n + normalizeEtapes(s.etapes).reduce((m, e) => m + e.blocs.filter((b) => b.type === "commande").length, 0), 0);
+  const nbCmd = state.sujets.reduce((n, s) => n + compterCommandes(normalizeEtapes(s.etapes)), 0);
   const vide = !state.domaines.length;
   return h("div", { class: "welcome" },
     h("div", { class: "welcome-logo", textContent: ">_" }),
@@ -337,6 +443,16 @@ function commencerEdition() {
   state.original = JSON.stringify(state.draft);
 }
 
+/** Passe en édition une fois les cases cochées enregistrées (sinon le brouillon partirait d'un updated_at périmé). */
+async function editer() {
+  await fileTaches;
+  if (!sujetCourant() || enEdition()) return;
+  commencerEdition();
+  renderMain();
+}
+
+let focusApres = null; // data-cle du champ à focaliser après le prochain rendu
+
 function remplacer(arr, nouveau) { arr.splice(0, arr.length, ...nouveau); }
 
 /** Boutons ↑ ↓ 🗑 d'un élément (liste = tableau parent, i = index). */
@@ -360,6 +476,72 @@ function autoTaille(zone) {
   return zone;
 }
 
+/** Marque un champ pour pouvoir le focaliser après un re-rendu. */
+function champCle(el, cle) { el.dataset.cle = cle; return el; }
+
+const TYPES_BLOC = {
+  texte: { ico: "text", nom: "Texte" },
+  commande: { ico: "terminal", nom: "Commande" },
+  taches: { ico: "list", nom: "Checklist" },
+};
+
+/** Éditeur d'une checklist : Entrée ajoute une tâche, Retour arrière sur une tâche vide la retire. */
+function editeurTaches(bloc, cle) {
+  const zone = h("div", { class: "taches-edit" });
+  const ajouter = (index) => { bloc.items.splice(index, 0, { texte: "", fait: false }); focusApres = `${cle}-${index}`; renderMain(); };
+  bloc.items.forEach((t, idx) => {
+    const champ = champCle(h("input", { value: t.texte, placeholder: "Tâche à faire…", oninput: (e) => { t.texte = e.target.value; } }), `${cle}-${idx}`);
+    champ.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") { e.preventDefault(); ajouter(idx + 1); }
+      else if (e.key === "Backspace" && !champ.value && bloc.items.length > 1) {
+        e.preventDefault();
+        bloc.items.splice(idx, 1);
+        focusApres = `${cle}-${Math.max(0, idx - 1)}`;
+        renderMain();
+      }
+    });
+    zone.append(h("div", { class: `tache-edit${t.fait ? " fait" : ""}` },
+      h("input", { type: "checkbox", checked: t.fait, title: "Fait", onchange: (e) => { t.fait = e.target.checked; e.target.parentElement.classList.toggle("fait", t.fait); } }),
+      champ,
+      bouton({ ico: "x", title: "Retirer la tâche", cls: "danger", onclick: () => { bloc.items.splice(idx, 1); renderMain(); } })));
+  });
+  zone.append(bouton({ ico: "plus", label: "Tâche", cls: "dashed sm", onclick: () => ajouter(bloc.items.length) }));
+  return zone;
+}
+
+function editeurBlocs(blocs, cle) {
+  return blocs.map((bloc, j) => {
+    const type = TYPES_BLOC[bloc.type];
+    const cleBloc = `${cle}-b${j}`;
+    let contenu;
+    if (bloc.type === "taches") {
+      contenu = editeurTaches(bloc, cleBloc);
+    } else {
+      const commande = bloc.type === "commande";
+      contenu = champCle(autoTaille(h("textarea", {
+        class: commande ? "mono" : "", value: bloc.contenu, spellcheck: !commande, rows: 2,
+        placeholder: commande ? "kubectl get pods -A" : "Explication, remarque…",
+        oninput: (e) => { bloc.contenu = e.target.value; },
+      })), cleBloc);
+    }
+    return h("div", { class: "bloc-edit" },
+      h("div", { class: "bloc-edit-head" },
+        h("span", { class: `chip chip-${bloc.type}` }, icon(type.ico, 12), type.nom),
+        actions(blocs, j, { titre: "Supprimer ce bloc ?" })),
+      contenu);
+  });
+}
+
+/** Boutons d'ajout de blocs (+ un bouton supplémentaire éventuel). */
+function adders(blocs, cle, extra = null) {
+  const ajouter = (bloc, suffixe = "") => { focusApres = `${cle}-b${blocs.length}${suffixe}`; blocs.push(bloc); renderMain(); };
+  return h("div", { class: "adders" },
+    bouton({ ico: "text", label: "Texte", cls: "dashed sm", onclick: () => ajouter({ type: "texte", contenu: "" }) }),
+    bouton({ ico: "terminal", label: "Commande", cls: "dashed sm", onclick: () => ajouter({ type: "commande", contenu: "" }) }),
+    bouton({ ico: "list", label: "Checklist", cls: "dashed sm", onclick: () => ajouter({ type: "taches", items: [{ texte: "", fait: false }] }, "-0") }),
+    extra);
+}
+
 function renderEdition() {
   const dr = state.draft;
   const s = sujetCourant();
@@ -375,30 +557,39 @@ function renderEdition() {
 
   const liste = h("ol", { class: "etapes" });
   dr.etapes.forEach((etape, i) => {
+    const cle = `e${i}`;
     const corps = h("div", { class: "etape-body card" },
       h("div", { class: "etape-head" },
-        h("input", { value: etape.titre, placeholder: `Titre de l'étape ${i + 1}`, oninput: (e) => { etape.titre = e.target.value; } }),
-        actions(dr.etapes, i, { titre: "Supprimer cette étape ?", message: `« ${etape.titre || "Sans titre"} » et tout son contenu seront retirés du brouillon.` })));
-    etape.blocs.forEach((bloc, j) => {
-      const commande = bloc.type === "commande";
-      const zone = autoTaille(h("textarea", {
-        class: commande ? "mono" : "", value: bloc.contenu, spellcheck: !commande, rows: 2,
-        placeholder: commande ? "kubectl get pods -A" : "Explication, remarque…",
-        oninput: (e) => { bloc.contenu = e.target.value; },
-      }));
-      corps.append(h("div", { class: "bloc-edit" },
-        h("div", { class: "bloc-edit-head" },
-          h("span", { class: `chip${commande ? " cmd-chip" : ""}` }, icon(commande ? "terminal" : "text", 12), commande ? "Commande" : "Texte"),
-          actions(etape.blocs, j, { titre: "Supprimer ce bloc ?" })),
-        zone));
-    });
-    corps.append(h("div", { class: "adders" },
-      bouton({ ico: "text", label: "Texte", cls: "dashed sm", onclick: () => { etape.blocs.push({ type: "texte", contenu: "" }); renderMain(); } }),
-      bouton({ ico: "terminal", label: "Commande", cls: "dashed sm", onclick: () => { etape.blocs.push({ type: "commande", contenu: "" }); renderMain(); } })));
+        champCle(h("input", { value: etape.titre, placeholder: `Titre de l'étape ${i + 1}`, oninput: (e) => { etape.titre = e.target.value; } }), cle),
+        actions(dr.etapes, i, { titre: "Supprimer cette étape ?", message: `« ${etape.titre || "Sans titre"} » et tout son contenu (sous-étapes comprises) seront retirés du brouillon.` })),
+      ...editeurBlocs(etape.blocs, cle),
+      adders(etape.blocs, cle, bouton({
+        ico: "sub", label: "Sous-étape", cls: "dashed sm",
+        onclick: () => { etape.sousEtapes.push({ titre: "", blocs: [] }); focusApres = `${cle}-s${etape.sousEtapes.length - 1}`; renderMain(); },
+      })));
+    if (etape.sousEtapes.length) {
+      const sous = h("ol", { class: "sous-etapes" });
+      etape.sousEtapes.forEach((se, k) => {
+        const cleS = `${cle}-s${k}`;
+        const numero = `${i + 1}.${k + 1}`;
+        sous.append(h("li", { class: "sous-etape" },
+          h("div", { class: "sous-num", textContent: numero }),
+          h("div", { class: "sous-body card sub" },
+            h("div", { class: "etape-head" },
+              champCle(h("input", { value: se.titre, placeholder: `Titre de la sous-étape ${numero}`, oninput: (e) => { se.titre = e.target.value; } }), cleS),
+              actions(etape.sousEtapes, k, { titre: "Supprimer cette sous-étape ?", message: `« ${se.titre || "Sans titre"} » et son contenu seront retirés du brouillon.` })),
+            ...editeurBlocs(se.blocs, cleS),
+            adders(se.blocs, cleS))));
+      });
+      corps.append(sous);
+    }
     liste.append(h("li", { class: "etape" }, h("div", { class: "num", textContent: i + 1 }), corps));
   });
   root.append(liste);
-  root.append(bouton({ ico: "plus", label: "Ajouter une étape", cls: "dashed add-etape", onclick: () => { dr.etapes.push({ titre: "", blocs: [] }); renderMain(); } }));
+  root.append(bouton({
+    ico: "plus", label: "Ajouter une étape", cls: "dashed add-etape",
+    onclick: () => { dr.etapes.push({ titre: "", blocs: [], sousEtapes: [] }); focusApres = `e${dr.etapes.length - 1}`; renderMain(); },
+  }));
   root.append(h("div", { class: "save-bar" },
     h("span", { class: "save-hint", textContent: "Mode édition" }),
     h("div", { class: "spacer" }),
@@ -457,6 +648,11 @@ function renderMain() {
   zone.replaceChildren();
   if (!s) zone.append(state.echecChargement || !state.pret ? h("div") : renderAccueil());
   else zone.append(enEdition() ? renderEdition() : renderLecture(s));
+  if (focusApres) {
+    zone.querySelector(`[data-cle="${focusApres}"]`)?.focus();
+    focusApres = null;
+  }
+  memoriserSession();
 }
 
 // ---------- Thèmes ----------
@@ -505,7 +701,10 @@ document.addEventListener("keydown", (e) => {
 });
 $("add-domaine").addEventListener("click", actionNouveauDomaine);
 $("export").addEventListener("click", exporter);
-window.addEventListener("beforeunload", (e) => { if (modifie()) e.preventDefault(); });
+// Le brouillon est mémorisé (reprise après F5), donc pas d'alerte « quitter la page ? ».
+window.addEventListener("pagehide", memoriserSession);
+document.addEventListener("input", memoriserBientot);
+$("main").addEventListener("scroll", memoriserBientot, { passive: true });
 
 async function charger({ silencieux = false } = {}) {
   if (!silencieux) message("");
@@ -518,6 +717,15 @@ async function charger({ silencieux = false } = {}) {
       Object.assign(state, { domaines: data.domaines, sujets: data.sujets, fromCache: data.fromCache, echecChargement: false });
       if (!data.fromCache) state.chargeEnLigne = true;
       if (state.courant && !sujetCourant()) { state.courant = null; state.draft = null; }
+      if (brouillonRestaure && !data.fromCache) {
+        brouillonRestaure = false;
+        const s = sujetCourant();
+        if (state.draft && s && s.updated_at !== state.draft.updated_at) {
+          // Brouillon d'avant le F5 sur un sujet modifié depuis : l'utilisateur choisit en connaissance de cause.
+          state.draft.updated_at = s.updated_at;
+          message("Brouillon restauré, mais ce sujet a été modifié depuis. « Enregistrer » remplacera la version en ligne, « Annuler » la garde.", true);
+        }
+      }
     }
   } catch (e) {
     if (!state.domaines.length) state.echecChargement = true;
@@ -532,6 +740,12 @@ async function charger({ silencieux = false } = {}) {
   majHorsLigne();
   renderTree();
   renderMain();
+  if (scrollARestaurer !== null) {
+    const y = scrollARestaurer;
+    scrollARestaurer = null;
+    // Après l'ajustement de hauteur des zones de texte (lui aussi en requestAnimationFrame).
+    requestAnimationFrame(() => { $("main").scrollTop = y; });
+  }
 }
 
 function rafraichirModeLecture() {
@@ -546,6 +760,7 @@ window.addEventListener("online", () => {
   charger();
 });
 document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "hidden") { memoriserSession(); return; }
   if (document.visibilityState === "visible" && navigator.onLine && !enEdition()) charger({ silencieux: true });
 });
 
@@ -553,6 +768,7 @@ if ("serviceWorker" in navigator) {
   navigator.serviceWorker.register("./sw.js").catch((e) => console.warn("Service worker non enregistré :", e));
 }
 
+restaurerSession();
 appliquerTheme(themeCourant());
 renderThemes();
 majHorsLigne();
