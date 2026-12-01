@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   normalizeEtapes, cleanCommand, normalizeText, searchNotes,
-  moveItem, buildExport, exportFilename, texteBloc, compterTaches, compterCommandes, basculerTache,
+  moveItem, buildExport, exportFilename, texteBloc, trouverPartie, NIVEAUX_MAX, compterTaches, compterCommandes, basculerTache,
 } from "../js/model.js";
 
 test("normalizeEtapes : entrées invalides", () => {
@@ -84,7 +84,7 @@ test("normalizeEtapes : sous-étapes et checklists", () => {
   assert.deepEqual(normalizeEtapes(raw), [{
     titre: "VM",
     blocs: [{ type: "taches", items: [{ texte: "Créer", fait: true }, { texte: "", fait: false }] }],
-    sousEtapes: [{ titre: "Réseau", blocs: [{ type: "commande", contenu: "ip a" }] }],
+    sousEtapes: [{ titre: "Réseau", blocs: [{ type: "commande", contenu: "ip a" }], sousEtapes: [{ titre: "", blocs: [], sousEtapes: [] }] }],
   }]);
   assert.deepEqual(normalizeEtapes([{ blocs: [{ type: "taches" }] }])[0].blocs, [{ type: "taches", items: [] }]);
 });
@@ -92,28 +92,35 @@ test("normalizeEtapes : sous-étapes et checklists", () => {
 const riche = normalizeEtapes([{
   titre: "VM",
   blocs: [{ type: "commande", contenu: "a" }, { type: "taches", items: [{ texte: "Créer la VM", fait: true }, { texte: "Ouvrir 6443", fait: false }] }],
-  sousEtapes: [{ titre: "Swap", blocs: [{ type: "commande", contenu: "sudo swapoff -a" }, { type: "taches", items: [{ texte: "Vérifier", fait: false }] }] }],
+  sousEtapes: [{
+    titre: "Swap", blocs: [{ type: "commande", contenu: "sudo swapoff -a" }, { type: "taches", items: [{ texte: "Vérifier", fait: false }] }],
+    sousEtapes: [{ titre: "Fstab", blocs: [{ type: "commande", contenu: "sudo sed -i '/ swap / s/^/#/' /etc/fstab" }, { type: "taches", items: [{ texte: "Redémarrer", fait: false }] }] }],
+  }],
 }]);
 
 test("texteBloc, compterTaches, compterCommandes", () => {
   assert.equal(texteBloc({ type: "texte", contenu: "x" }), "x");
   assert.equal(texteBloc(riche[0].blocs[1]), "Créer la VM\nOuvrir 6443");
-  assert.deepEqual(compterTaches(riche), { faites: 1, total: 3 });
-  assert.equal(compterCommandes(riche), 2);
+  assert.deepEqual(compterTaches(riche), { faites: 1, total: 4 });
+  assert.equal(compterCommandes(riche), 3);
   assert.deepEqual(compterTaches([]), { faites: 0, total: 0 });
 });
 
 test("basculerTache : étape et sous-étape, sans muter l'original", () => {
-  const a = basculerTache(riche, { etape: 0, sous: null, bloc: 1, item: 1 });
+  const a = basculerTache(riche, { chemin: [0], bloc: 1, item: 1 });
   assert.equal(a[0].blocs[1].items[1].fait, true);
   assert.equal(riche[0].blocs[1].items[1].fait, false);
-  const b = basculerTache(riche, { etape: 0, sous: 0, bloc: 1, item: 0 });
+  const b = basculerTache(riche, { chemin: [0, 0], bloc: 1, item: 0 });
   assert.equal(b[0].sousEtapes[0].blocs[1].items[0].fait, true);
   assert.equal(riche[0].sousEtapes[0].blocs[1].items[0].fait, false);
   // Chemin invalide ou bloc qui n'est pas une checklist : rien ne change.
-  assert.deepEqual(basculerTache(riche, { etape: 0, sous: null, bloc: 0, item: 0 }), riche);
-  assert.deepEqual(basculerTache(riche, { etape: 5, sous: null, bloc: 0, item: 0 }), riche);
-  assert.deepEqual(basculerTache(riche, { etape: 0, sous: 3, bloc: 0, item: 0 }), riche);
+  const c = basculerTache(riche, { chemin: [0, 0, 0], bloc: 1, item: 0 });
+  assert.equal(c[0].sousEtapes[0].sousEtapes[0].blocs[1].items[0].fait, true);
+  assert.equal(riche[0].sousEtapes[0].sousEtapes[0].blocs[1].items[0].fait, false);
+  assert.deepEqual(basculerTache(riche, { chemin: [0], bloc: 0, item: 0 }), riche);
+  assert.deepEqual(basculerTache(riche, { chemin: [5], bloc: 0, item: 0 }), riche);
+  assert.deepEqual(basculerTache(riche, { chemin: [0, 3], bloc: 0, item: 0 }), riche);
+  assert.deepEqual(basculerTache(riche, { chemin: [], bloc: 0, item: 0 }), riche);
 });
 
 test("searchNotes : sous-étapes et tâches", () => {
@@ -128,4 +135,21 @@ test("searchNotes : sous-étapes et tâches", () => {
 test("buildExport garde sous-étapes et checklists", () => {
   const out = buildExport(domaines, [{ id: "s2", domaine_id: "d1", titre: "Setup", position: 0, etapes: riche }], new Date(2026, 11, 1));
   assert.deepEqual(out.domaines[0].sujets[0].etapes, riche);
+});
+
+test("imbrication : trouverPartie et limite de profondeur", () => {
+  assert.equal(trouverPartie(riche, [0, 0, 0]).titre, "Fstab");
+  assert.equal(trouverPartie(riche, [0, 1]), undefined);
+  assert.equal(trouverPartie(riche, []), undefined);
+  let raw = [{ titre: "n1" }];
+  let feuille = raw[0];
+  for (let n = 2; n <= NIVEAUX_MAX + 2; n++) { feuille.sousEtapes = [{ titre: "n" + n }]; feuille = feuille.sousEtapes[0]; }
+  const norm = normalizeEtapes(raw);
+  assert.equal(trouverPartie(norm, Array(NIVEAUX_MAX).fill(0)).titre, "n" + NIVEAUX_MAX);
+  assert.deepEqual(trouverPartie(norm, Array(NIVEAUX_MAX).fill(0)).sousEtapes, []);
+});
+
+test("searchNotes : trouve au 3e niveau", () => {
+  const r = searchNotes(domaines, [{ id: "s3", domaine_id: "d1", titre: "T", etapes: riche }], "fstab redemarrer");
+  assert.equal(r.length, 1);
 });

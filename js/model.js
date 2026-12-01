@@ -12,23 +12,37 @@ function normalizeBlocs(raw) {
       : { type: b.type, contenu: chaine(b.contenu) }));
 }
 
+/** Profondeur maximale d'imbrication : 1 → 1.1 → 1.1.1 → 1.1.1.1. */
+export const NIVEAUX_MAX = 4;
+
 /**
  * Normalise des étapes potentiellement malformées.
- * Étape = { titre, blocs, sousEtapes: [{ titre, blocs }] } ; un seul niveau de sous-étapes.
+ * Étape = { titre, blocs, sousEtapes: [Étape] } (imbrication jusqu'à NIVEAUX_MAX niveaux ; au-delà, ignoré).
  * Bloc = { type: "texte"|"commande", contenu } | { type: "taches", items: [{ texte, fait }] }.
  */
-export function normalizeEtapes(raw) {
-  if (!Array.isArray(raw)) return [];
+export function normalizeEtapes(raw, niveau = 1) {
+  if (!Array.isArray(raw) || niveau > NIVEAUX_MAX) return [];
   return raw.filter(estObjet).map((e) => ({
     titre: chaine(e.titre),
     blocs: normalizeBlocs(e.blocs),
-    sousEtapes: (Array.isArray(e.sousEtapes) ? e.sousEtapes : []).filter(estObjet)
-      .map((s) => ({ titre: chaine(s.titre), blocs: normalizeBlocs(s.blocs) })),
+    sousEtapes: normalizeEtapes(e.sousEtapes, niveau + 1),
   }));
 }
 
-/** Étapes et sous-étapes à plat (étapes normalisées). */
-const parties = (etapes) => etapes.flatMap((e) => [e, ...e.sousEtapes]);
+/** Toutes les étapes, à tous les niveaux, à plat (étapes normalisées). */
+const parties = (etapes) => etapes.flatMap((e) => [e, ...parties(e.sousEtapes)]);
+
+/** Étape désignée par un chemin d'index ([0, 2] = sous-étape 1.3), ou undefined. */
+export function trouverPartie(etapes, chemin) {
+  let liste = etapes;
+  let partie;
+  for (const i of chemin) {
+    partie = liste?.[i];
+    if (!partie) return undefined;
+    liste = partie.sousEtapes;
+  }
+  return partie;
+}
 
 /** Texte cherchable d'un bloc. */
 export function texteBloc(b) {
@@ -47,13 +61,12 @@ export function compterCommandes(etapes) {
 }
 
 /**
- * Inverse la case `item` du bloc checklist `bloc` de l'étape `etape` (ou de sa sous-étape `sous`).
+ * Inverse la case `item` du bloc checklist `bloc` de l'étape désignée par `chemin`.
  * Renvoie une copie ; chemin invalide = copie inchangée.
  */
-export function basculerTache(etapes, { etape, sous = null, bloc, item }) {
+export function basculerTache(etapes, { chemin, bloc, item }) {
   const copie = structuredClone(etapes);
-  const e = copie[etape];
-  const partie = e && (sous === null ? e : e.sousEtapes[sous]);
+  const partie = trouverPartie(copie, chemin);
   const t = partie?.blocs[bloc]?.type === "taches" ? partie.blocs[bloc].items[item] : undefined;
   if (t) t.fait = !t.fait;
   return copie;

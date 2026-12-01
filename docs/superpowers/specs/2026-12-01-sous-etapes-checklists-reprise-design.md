@@ -16,7 +16,7 @@ cases à cocher, au choix selon le besoin. Après un rafraîchissement (F5), l'a
 etape      = { titre, blocs: [bloc], sousEtapes: [{ titre, blocs: [bloc] }] }
 bloc       = { type: "texte"|"commande", contenu } | { type: "taches", items: [{ texte, fait }] }
 ```
-- Un seul niveau de sous-étapes (1.1 ; pas de 1.1.1) : suffisant, interface lisible.
+- Sous-étapes imbriquées sur 4 niveaux au plus (1 → 1.1 → 1.1.1 → 1.1.1.1). Bouton « Sous-étape » sur chaque titre, aussi en lecture (bascule en édition).
 - Les anciennes notes (sans `sousEtapes`, sans bloc `taches`) restent valides : `normalizeEtapes` complète.
 - Recherche et export couvrent les sous-étapes et le texte des tâches.
 

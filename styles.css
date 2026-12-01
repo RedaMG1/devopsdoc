@@ -270,7 +270,7 @@ kbd {
   border: 1px solid color-mix(in srgb, var(--accent) 30%, transparent);
 }
 .etape-body { min-width: 0; padding-top: 4px; }
-.etape-body > h3 { margin: 0 0 10px; font-size: 16.5px; letter-spacing: -.01em; }
+.titre-row h3 { margin: 0; font-size: 16.5px; letter-spacing: -.01em; }
 .bloc { margin: 10px 0; }
 .texte { white-space: pre-wrap; word-break: break-word; color: var(--text); line-height: 1.7; }
 
@@ -282,7 +282,7 @@ kbd {
   font: 700 11.5px/1 var(--mono); color: var(--accent); background: var(--accent-soft);
 }
 .sous-body { min-width: 0; }
-.sous-body > h4 { margin: 0 0 6px; font-size: 15px; font-weight: 600; }
+.titre-row h4 { margin: 0; font-size: 15px; font-weight: 600; }
 .sous-body > .bloc:first-of-type { margin-top: 6px; }
 
 /* Checklist */
@@ -399,3 +399,16 @@ textarea.mono { font: 13px/1.65 var(--mono); background: var(--code-bg); color: 
   .main-inner { padding: 24px 18px 60px; }
   .row-actions { opacity: 1; }
 }
+
+/* Titre d'étape + bouton « Sous-étape » (lecture) */
+.titre-row { display: flex; align-items: center; gap: 10px; margin-bottom: 8px; min-height: 28px; }
+.titre-row > :first-child { min-width: 0; }
+.btn.add-sub { height: 26px; padding: 0 8px; font-size: 12px; opacity: .45; }
+.btn.add-sub:hover, .btn.add-sub:focus-visible, .titre-row:hover .btn.add-sub { opacity: 1; }
+.btn.add-sub:disabled { display: none; }
+.add-etape { margin-top: 4px; }
+/* Cartes imbriquées : alternance de fond pour distinguer les niveaux */
+.card.sub .card.sub { background: var(--panel); }
+.card.sub .card.sub input:not([type="checkbox"]), .card.sub .card.sub textarea:not(.mono) { background: var(--panel-2); }
+.card.sub .card.sub .card.sub { background: var(--panel-2); }
+.card.sub .card.sub .card.sub input:not([type="checkbox"]), .card.sub .card.sub .card.sub textarea:not(.mono) { background: var(--panel); }

@@ -1,7 +1,7 @@
 // Interface du carnet : arbre, lecture, édition, recherche, export, thèmes.
 import {
   normalizeEtapes, cleanCommand, searchNotes, moveItem, buildExport, exportFilename,
-  compterTaches, compterCommandes, basculerTache,
+  compterTaches, compterCommandes, basculerTache, trouverPartie, NIVEAUX_MAX,
 } from "./model.js";
 import {
   loadAll, saveCache, createDomaine, renameDomaine, deleteDomaine, createSujet, saveSujet, deleteSujet,
@@ -297,7 +297,7 @@ function basculer(chemin, li, compteur) {
   if (!etapesConfirmees.has(id)) etapesConfirmees.set(id, s.etapes);
   s.etapes = basculerTache(normalizeEtapes(s.etapes), chemin);
   // Mise à jour sur place (pas de re-rendu : le focus et la position restent).
-  const bloc = (chemin.sous === null ? s.etapes[chemin.etape] : s.etapes[chemin.etape].sousEtapes[chemin.sous]).blocs[chemin.bloc];
+  const bloc = trouverPartie(s.etapes, chemin.chemin).blocs[chemin.bloc];
   li.classList.toggle("fait", bloc.items[chemin.item].fait);
   compteur.textContent = `${bloc.items.filter((t) => t.fait).length}/${bloc.items.length}`;
   const meta = document.querySelector(".meta-taches");
@@ -391,29 +391,61 @@ function renderLecture(sujet) {
   if (!etapes.length) {
     root.append(h("div", { class: "vide" },
       h("p", { textContent: "Ce sujet est vide." }),
-      bouton({ ico: "plus", label: "Ajouter des étapes", cls: "primary", onclick: editer, edit: true })));
+      bouton({ ico: "plus", label: "Ajouter une étape", cls: "primary", onclick: ajouterEtape, edit: true })));
     return root;
   }
   const liste = h("ol", { class: "etapes" });
   etapes.forEach((e, i) => {
-    const corps = h("div", { class: "etape-body" },
-      h("h3", { textContent: e.titre || `Étape ${i + 1}` }),
-      ...e.blocs.map((b, j) => renderBloc(b, { etape: i, sous: null, bloc: j })));
-    if (e.sousEtapes.length) {
-      const sous = h("ol", { class: "sous-etapes" });
-      e.sousEtapes.forEach((se, k) => {
-        sous.append(h("li", { class: "sous-etape" },
-          h("div", { class: "sous-num", textContent: `${i + 1}.${k + 1}` }),
-          h("div", { class: "sous-body" },
-            h("h4", { textContent: se.titre || `Sous-étape ${i + 1}.${k + 1}` }),
-            ...se.blocs.map((b, j) => renderBloc(b, { etape: i, sous: k, bloc: j })))));
-      });
-      corps.append(sous);
-    }
-    liste.append(h("li", { class: "etape" }, h("div", { class: "num", textContent: i + 1 }), corps));
+    liste.append(h("li", { class: "etape" }, h("div", { class: "num", textContent: i + 1 }), etapeLecture(e, [i])));
   });
   root.append(liste);
+  root.append(bouton({ ico: "plus", label: "Ajouter une étape", cls: "dashed add-etape", onclick: ajouterEtape, edit: true }));
   return root;
+}
+
+const cleDe = (chemin) => chemin.map((n, k) => (k ? `s${n}` : `e${n}`)).join("-");
+const numeroDe = (chemin) => chemin.map((n) => n + 1).join(".");
+
+/** Contenu d'une étape (ou sous-étape) en lecture, sous-étapes comprises, à tous les niveaux. */
+function etapeLecture(etape, chemin) {
+  const racine = chemin.length === 1;
+  const numero = numeroDe(chemin);
+  const corps = h("div", { class: racine ? "etape-body" : "sous-body" },
+    h("div", { class: "titre-row" },
+      h(racine ? "h3" : "h4", { textContent: etape.titre || (racine ? `Étape ${numero}` : `Sous-étape ${numero}`) }),
+      chemin.length < NIVEAUX_MAX
+        ? bouton({ ico: "sub", label: "Sous-étape", cls: "ghost sm add-sub", title: `Ajouter une sous-étape dans ${numero}`, onclick: () => ajouterSousEtape(chemin), edit: true })
+        : null),
+    ...etape.blocs.map((b, j) => renderBloc(b, { chemin, bloc: j })));
+  if (etape.sousEtapes.length) {
+    const ol = h("ol", { class: "sous-etapes" });
+    etape.sousEtapes.forEach((se, k) => {
+      const c = [...chemin, k];
+      ol.append(h("li", { class: "sous-etape" }, h("div", { class: "sous-num", textContent: numeroDe(c) }), etapeLecture(se, c)));
+    });
+    corps.append(ol);
+  }
+  return corps;
+}
+
+/** Ajoute une étape (passe en édition si besoin) et place le curseur dans son titre. */
+async function ajouterEtape() {
+  await editer();
+  if (!enEdition()) return;
+  state.draft.etapes.push({ titre: "", blocs: [], sousEtapes: [] });
+  focusApres = `e${state.draft.etapes.length - 1}`;
+  renderMain();
+}
+
+/** Ajoute une sous-étape dans l'étape `chemin` (passe en édition si besoin). */
+async function ajouterSousEtape(chemin) {
+  await editer();
+  if (!enEdition()) return;
+  const parent = trouverPartie(state.draft.etapes, chemin);
+  if (!parent || chemin.length >= NIVEAUX_MAX) return;
+  parent.sousEtapes.push({ titre: "", blocs: [], sousEtapes: [] });
+  focusApres = `${cleDe(chemin)}-s${parent.sousEtapes.length - 1}`;
+  renderMain();
 }
 
 function renderAccueil() {
@@ -542,6 +574,36 @@ function adders(blocs, cle, extra = null) {
     extra);
 }
 
+/** Carte d'édition d'une étape (ou sous-étape), sous-étapes comprises, à tous les niveaux. */
+function editeurEtape(etape, chemin, liste) {
+  const racine = chemin.length === 1;
+  const cle = cleDe(chemin);
+  const numero = numeroDe(chemin);
+  const corps = h("div", { class: racine ? "etape-body card" : "sous-body card sub" },
+    h("div", { class: "etape-head" },
+      champCle(h("input", {
+        value: etape.titre, placeholder: racine ? `Titre de l'étape ${numero}` : `Titre de la sous-étape ${numero}`,
+        oninput: (e) => { etape.titre = e.target.value; },
+      }), cle),
+      actions(liste, chemin.at(-1), {
+        titre: racine ? "Supprimer cette étape ?" : "Supprimer cette sous-étape ?",
+        message: `« ${etape.titre || "Sans titre"} » et tout son contenu (sous-étapes comprises) seront retirés du brouillon.`,
+      })),
+    ...editeurBlocs(etape.blocs, cle),
+    adders(etape.blocs, cle, chemin.length < NIVEAUX_MAX
+      ? bouton({ ico: "sub", label: "Sous-étape", cls: "dashed sm", onclick: () => ajouterSousEtape(chemin) })
+      : null));
+  if (etape.sousEtapes.length) {
+    const ol = h("ol", { class: "sous-etapes" });
+    etape.sousEtapes.forEach((se, k) => {
+      const c = [...chemin, k];
+      ol.append(h("li", { class: "sous-etape" }, h("div", { class: "sous-num", textContent: numeroDe(c) }), editeurEtape(se, c, etape.sousEtapes)));
+    });
+    corps.append(ol);
+  }
+  return corps;
+}
+
 function renderEdition() {
   const dr = state.draft;
   const s = sujetCourant();
@@ -557,39 +619,10 @@ function renderEdition() {
 
   const liste = h("ol", { class: "etapes" });
   dr.etapes.forEach((etape, i) => {
-    const cle = `e${i}`;
-    const corps = h("div", { class: "etape-body card" },
-      h("div", { class: "etape-head" },
-        champCle(h("input", { value: etape.titre, placeholder: `Titre de l'étape ${i + 1}`, oninput: (e) => { etape.titre = e.target.value; } }), cle),
-        actions(dr.etapes, i, { titre: "Supprimer cette étape ?", message: `« ${etape.titre || "Sans titre"} » et tout son contenu (sous-étapes comprises) seront retirés du brouillon.` })),
-      ...editeurBlocs(etape.blocs, cle),
-      adders(etape.blocs, cle, bouton({
-        ico: "sub", label: "Sous-étape", cls: "dashed sm",
-        onclick: () => { etape.sousEtapes.push({ titre: "", blocs: [] }); focusApres = `${cle}-s${etape.sousEtapes.length - 1}`; renderMain(); },
-      })));
-    if (etape.sousEtapes.length) {
-      const sous = h("ol", { class: "sous-etapes" });
-      etape.sousEtapes.forEach((se, k) => {
-        const cleS = `${cle}-s${k}`;
-        const numero = `${i + 1}.${k + 1}`;
-        sous.append(h("li", { class: "sous-etape" },
-          h("div", { class: "sous-num", textContent: numero }),
-          h("div", { class: "sous-body card sub" },
-            h("div", { class: "etape-head" },
-              champCle(h("input", { value: se.titre, placeholder: `Titre de la sous-étape ${numero}`, oninput: (e) => { se.titre = e.target.value; } }), cleS),
-              actions(etape.sousEtapes, k, { titre: "Supprimer cette sous-étape ?", message: `« ${se.titre || "Sans titre"} » et son contenu seront retirés du brouillon.` })),
-            ...editeurBlocs(se.blocs, cleS),
-            adders(se.blocs, cleS))));
-      });
-      corps.append(sous);
-    }
-    liste.append(h("li", { class: "etape" }, h("div", { class: "num", textContent: i + 1 }), corps));
+    liste.append(h("li", { class: "etape" }, h("div", { class: "num", textContent: i + 1 }), editeurEtape(etape, [i], dr.etapes)));
   });
   root.append(liste);
-  root.append(bouton({
-    ico: "plus", label: "Ajouter une étape", cls: "dashed add-etape",
-    onclick: () => { dr.etapes.push({ titre: "", blocs: [], sousEtapes: [] }); focusApres = `e${dr.etapes.length - 1}`; renderMain(); },
-  }));
+  root.append(bouton({ ico: "plus", label: "Ajouter une étape", cls: "dashed add-etape", onclick: ajouterEtape }));
   root.append(h("div", { class: "save-bar" },
     h("span", { class: "save-hint", textContent: "Mode édition" }),
     h("div", { class: "spacer" }),
