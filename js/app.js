@@ -336,13 +336,45 @@ const pastilleStatut = (valeur) => (valeur
   ? h("span", { class: `statut statut-${valeur}`, textContent: STATUTS.find((x) => x.id === valeur)?.nom ?? "" })
   : null);
 
-/** Image agrandie dans une fenêtre (clic ou Échap pour fermer). */
-function agrandir(url, legende) {
+/** Image agrandie dans une fenêtre (clic ou Échap pour fermer) ; `plein` : directement en plein écran. */
+function agrandir(url, legende, plein = false) {
+  const img = h("img", { src: url, alt: legende || "Capture d'écran" });
+  const imagePleinEcran = (e) => {
+    e?.stopPropagation();
+    img.requestFullscreen?.().catch(() => message("Plein écran indisponible dans ce navigateur.", true));
+  };
   const dlg = h("dialog", { class: "lightbox", onclick: () => dlg.close(), onclose: () => dlg.remove() },
-    h("img", { src: url, alt: legende }),
+    h("div", { class: "lightbox-bar" },
+      bouton({ ico: "expand", label: "Plein écran", cls: "sm", onclick: imagePleinEcran }),
+      bouton({ ico: "x", title: "Fermer", cls: "sm", onclick: () => dlg.close() })),
+    img,
     legende ? h("p", { textContent: legende }) : null);
+  // Ouvert directement en plein écran : on ferme tout en quittant le plein écran.
+  if (plein) img.addEventListener("fullscreenchange", () => { if (!document.fullscreenElement) dlg.close(); });
   document.body.append(dlg);
   dlg.showModal();
+  if (plein) imagePleinEcran();
+}
+
+// ---------- Plein écran de la page ----------
+
+const enPleinEcran = () => document.body.classList.contains("plein-ecran");
+
+/** Masque la barre latérale et passe le navigateur en plein écran (Échap pour quitter). */
+function basculerPleinEcran() {
+  const actif = !enPleinEcran();
+  document.body.classList.toggle("plein-ecran", actif);
+  if (actif) document.documentElement.requestFullscreen?.().catch(() => {});
+  else if (document.fullscreenElement === document.documentElement) document.exitFullscreen().catch(() => {});
+  renderMain();
+}
+
+function boutonPleinEcran() {
+  const actif = enPleinEcran();
+  return bouton({
+    ico: actif ? "shrink" : "expand", label: actif ? "Quitter" : "Plein écran", cls: "ghost",
+    title: actif ? "Quitter le plein écran (Échap)" : "Lire en plein écran", onclick: basculerPleinEcran,
+  });
 }
 
 function renderTaches(bloc, chemin) {
@@ -389,8 +421,10 @@ function renderBloc(bloc, chemin) {
   if (bloc.type === "image") {
     const url = imageUrl(bloc.src);
     return h("figure", { class: "bloc image" },
-      h("button", { type: "button", class: "image-btn", title: "Agrandir", onclick: () => agrandir(url, bloc.legende) },
-        h("img", { src: url, alt: bloc.legende || "Capture d'écran", loading: "lazy" })),
+      h("div", { class: "image-cadre" },
+        h("button", { type: "button", class: "image-btn", title: "Agrandir", onclick: () => agrandir(url, bloc.legende) },
+          h("img", { src: url, alt: bloc.legende || "Capture d'écran", loading: "lazy" })),
+        bouton({ ico: "expand", title: "Voir l'image en plein écran", cls: "sm image-fs", onclick: () => agrandir(url, bloc.legende, true) })),
       bloc.legende ? h("figcaption", { textContent: bloc.legende }) : null);
   }
   return h("div", { class: "bloc texte", textContent: bloc.contenu });
@@ -415,6 +449,7 @@ function renderLecture(sujet) {
       h("div", { class: "head-row" },
         h("h1", { textContent: sujet.titre }),
         h("div", { class: "toolbar" },
+          boutonPleinEcran(),
           enCours ? null : bouton({ ico: "pencil", label: "Modifier", title: "Modifier tout le sujet", onclick: () => editer(), edit: true }))),
       h("div", { class: "meta" },
         h("span", { textContent: pluriel(etapes.length, "étape") }), sep(),
@@ -852,6 +887,18 @@ $("search").addEventListener("keydown", (e) => {
 });
 document.addEventListener("keydown", (e) => {
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") { e.preventDefault(); $("search").focus(); $("search").select(); }
+  // Échap quitte le mode plein écran (si le navigateur ne l'a pas déjà intercepté), sauf dans un champ ou une fenêtre.
+  else if (e.key === "Escape" && enPleinEcran() && !document.querySelector("dialog[open]")
+    && !e.target.closest?.("input, textarea, select")) basculerPleinEcran();
+});
+// Plein écran quitté par le navigateur (Échap, F11) : on réaffiche la barre latérale.
+let pageEnPleinEcran = false;
+document.addEventListener("fullscreenchange", () => {
+  if (document.fullscreenElement === document.documentElement) pageEnPleinEcran = true;
+  else if (!document.fullscreenElement && pageEnPleinEcran) {
+    pageEnPleinEcran = false;
+    if (enPleinEcran()) { document.body.classList.remove("plein-ecran"); renderMain(); }
+  }
 });
 $("add-domaine").addEventListener("click", actionNouveauDomaine);
 $("export").addEventListener("click", exporter);
