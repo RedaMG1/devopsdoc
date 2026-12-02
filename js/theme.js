@@ -2,6 +2,11 @@
 
 export const THEMES = [
   { id: "sombre", nom: "Sombre", fond: "#0f1117", accent: "#7aa2ff" },
+  { id: "ardoise", nom: "Ardoise (doux)", fond: "#1d2127", accent: "#8fb3d9" },
+  { id: "foret", nom: "Forêt (doux)", fond: "#1b201d", accent: "#9cc59a" },
+  { id: "crepuscule", nom: "Crépuscule (doux)", fond: "#201d24", accent: "#c3a6d9" },
+  { id: "cafe", nom: "Café (doux)", fond: "#211c18", accent: "#d6a66a" },
+  { id: "brume", nom: "Brume (doux)", fond: "#23262b", accent: "#7fbfb8" },
   { id: "ocean", nom: "Océan", fond: "#0b1620", accent: "#2dd4bf" },
   { id: "terminal", nom: "Terminal", fond: "#050805", accent: "#39ff88" },
   { id: "violet", nom: "Nuit violette", fond: "#13101c", accent: "#b794ff" },

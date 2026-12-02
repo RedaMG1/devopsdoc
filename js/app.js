@@ -1,10 +1,10 @@
 // Interface du carnet : arbre, lecture, édition, recherche, export, thèmes.
 import {
   normalizeEtapes, cleanCommand, searchNotes, moveItem, buildExport, exportFilename,
-  compterTaches, compterCommandes, basculerTache, trouverPartie, NIVEAUX_MAX,
+  compterTaches, compterCommandes, basculerTache, changerStatut, trouverPartie, NIVEAUX_MAX, STATUTS,
 } from "./model.js";
 import {
-  loadAll, createDomaine, renameDomaine, deleteDomaine, createSujet, saveSujet, deleteSujet,
+  loadAll, createDomaine, renameDomaine, deleteDomaine, createSujet, saveSujet, deleteSujet, uploadImage, imageUrl,
 } from "./store.js";
 import { h, icon } from "./dom.js";
 import { demanderTexte, confirmer } from "./dialog.js";
@@ -17,6 +17,7 @@ const state = {
   courant: null, // id du sujet affiché
   draft: null, // { id, titre, etapes } en mode édition
   original: "", // sérialisation du brouillon au début de l'édition
+  focusChemin: null, // édition d'une seule étape (chemin d'index) ; null = tout le sujet
   requete: "",
   echecChargement: false,
   pret: false, // premier chargement terminé (évite d'afficher l'accueil vide trop tôt)
@@ -73,6 +74,9 @@ const domaineDe = (sujet) => state.domaines.find((x) => x.id === sujet.domaine_i
 const nextPosition = (list) => list.reduce((m, x) => Math.max(m, x.position ?? 0), 0) + 1;
 const enEdition = () => state.draft !== null;
 const modifie = () => enEdition() && JSON.stringify(state.draft) !== state.original;
+/** Chemin de l'étape éditée seule, ou null (pas d'édition, ou édition de tout le sujet). */
+const cheminEdite = () => (enEdition() ? state.focusChemin : null);
+const memeChemin = (a, b) => !!a && !!b && a.length === b.length && a.every((n, k) => n === b[k]);
 const parPos = (a, b) => (a.position ?? 0) - (b.position ?? 0);
 const pluriel = (n, mot) => `${n} ${mot}${n > 1 ? "s" : ""}`;
 
@@ -276,18 +280,11 @@ const texteTaches = ({ faites, total }) => `${faites}/${total} tâches faites`;
 let fileTaches = Promise.resolve();
 const etapesConfirmees = new Map(); // id du sujet → étapes telles qu'enregistrées en base
 
-function basculer(chemin, li, compteur) {
-  const s = sujetCourant();
-  if (!s || lectureSeule()) return;
+/** Remplace les étapes du sujet en mémoire et les enregistre en file ; en cas d'échec, revient à la version enregistrée. */
+function enregistrerEnFile(s, etapes, echec) {
   const id = s.id;
   if (!etapesConfirmees.has(id)) etapesConfirmees.set(id, s.etapes);
-  s.etapes = basculerTache(normalizeEtapes(s.etapes), chemin);
-  // Mise à jour sur place (pas de re-rendu : le focus et la position restent).
-  const bloc = trouverPartie(s.etapes, chemin.chemin).blocs[chemin.bloc];
-  li.classList.toggle("fait", bloc.items[chemin.item].fait);
-  compteur.textContent = `${bloc.items.filter((t) => t.fait).length}/${bloc.items.length}`;
-  const meta = document.querySelector(".meta-taches");
-  if (meta) meta.textContent = texteTaches(compterTaches(s.etapes));
+  s.etapes = etapes;
   fileTaches = fileTaches.then(async () => {
     const cur = state.sujets.find((x) => x.id === id);
     if (!cur) return;
@@ -298,10 +295,54 @@ function basculer(chemin, li, compteur) {
       majHorsLigne();
     } catch (e) {
       cur.etapes = etapesConfirmees.get(id) ?? cur.etapes;
-      message(`Case non enregistrée : ${e.message || "erreur inconnue."}`);
+      message(`${echec} : ${e.message || "erreur inconnue."}`);
       if (!enEdition()) renderMain();
     }
   });
+}
+
+function basculer(chemin, li, compteur) {
+  const s = sujetCourant();
+  if (!s || lectureSeule() || enEdition()) return;
+  enregistrerEnFile(s, basculerTache(normalizeEtapes(s.etapes), chemin), "Case non enregistrée");
+  // Mise à jour sur place (pas de re-rendu : le focus et la position restent).
+  const bloc = trouverPartie(s.etapes, chemin.chemin).blocs[chemin.bloc];
+  li.classList.toggle("fait", bloc.items[chemin.item].fait);
+  compteur.textContent = `${bloc.items.filter((t) => t.fait).length}/${bloc.items.length}`;
+  const meta = document.querySelector(".meta-taches");
+  if (meta) meta.textContent = texteTaches(compterTaches(s.etapes));
+}
+
+/** Statut changé depuis la lecture : enregistré tout de suite. */
+function changerStatutLecture(chemin, statut) {
+  const s = sujetCourant();
+  if (!s || lectureSeule() || enEdition()) return;
+  enregistrerEnFile(s, changerStatut(normalizeEtapes(s.etapes), chemin, statut), "Statut non enregistré");
+  renderMain();
+}
+
+/** Menu de statut (pastille colorée ; « Statut » discret quand il n'y en a pas). */
+function menuStatut(valeur, onchange, disabled = false) {
+  const sel = h("select", { class: `statut statut-${valeur || "aucun"}`, title: "Statut de l'étape", disabled });
+  sel.setAttribute("aria-label", "Statut de l'étape");
+  sel.append(h("option", { value: "", textContent: valeur ? "Aucun statut" : "Statut" }));
+  for (const st of STATUTS) sel.append(h("option", { value: st.id, textContent: st.nom }));
+  sel.value = valeur || "";
+  sel.addEventListener("change", () => onchange(sel.value));
+  return sel;
+}
+
+const pastilleStatut = (valeur) => (valeur
+  ? h("span", { class: `statut statut-${valeur}`, textContent: STATUTS.find((x) => x.id === valeur)?.nom ?? "" })
+  : null);
+
+/** Image agrandie dans une fenêtre (clic ou Échap pour fermer). */
+function agrandir(url, legende) {
+  const dlg = h("dialog", { class: "lightbox", onclick: () => dlg.close(), onclose: () => dlg.remove() },
+    h("img", { src: url, alt: legende }),
+    legende ? h("p", { textContent: legende }) : null);
+  document.body.append(dlg);
+  dlg.showModal();
 }
 
 function renderTaches(bloc, chemin) {
@@ -309,7 +350,7 @@ function renderTaches(bloc, chemin) {
   const liste = h("ul", { class: "taches" });
   bloc.items.forEach((t, item) => {
     const li = h("li", { class: t.fait ? "fait" : "" });
-    const cb = h("input", { type: "checkbox", checked: t.fait, disabled: lectureSeule() });
+    const cb = h("input", { type: "checkbox", checked: t.fait, disabled: lectureSeule() || enEdition() });
     cb.addEventListener("change", () => basculer({ ...chemin, item }, li, compteur));
     li.append(h("label", {}, cb, h("span", { textContent: t.texte || "(tâche sans texte)" })));
     liste.append(li);
@@ -345,6 +386,13 @@ function renderBloc(bloc, chemin) {
         copier),
       h("pre", {}, h("code", { textContent: bloc.contenu })));
   }
+  if (bloc.type === "image") {
+    const url = imageUrl(bloc.src);
+    return h("figure", { class: "bloc image" },
+      h("button", { type: "button", class: "image-btn", title: "Agrandir", onclick: () => agrandir(url, bloc.legende) },
+        h("img", { src: url, alt: bloc.legende || "Capture d'écran", loading: "lazy" })),
+      bloc.legende ? h("figcaption", { textContent: bloc.legende }) : null);
+  }
   return h("div", { class: "bloc texte", textContent: bloc.contenu });
 }
 
@@ -355,7 +403,8 @@ function dateFr(iso) {
 }
 
 function renderLecture(sujet) {
-  const etapes = normalizeEtapes(sujet.etapes);
+  const enCours = enEdition(); // édition d'une seule étape : le reste s'affiche en lecture, depuis le brouillon
+  const etapes = enCours ? state.draft.etapes : normalizeEtapes(sujet.etapes);
   const nbCmd = compterCommandes(etapes);
   const taches = compterTaches(etapes);
   const modifieLe = dateFr(sujet.updated_at);
@@ -366,7 +415,7 @@ function renderLecture(sujet) {
       h("div", { class: "head-row" },
         h("h1", { textContent: sujet.titre }),
         h("div", { class: "toolbar" },
-          bouton({ ico: "pencil", label: "Modifier", onclick: editer, edit: true }))),
+          enCours ? null : bouton({ ico: "pencil", label: "Modifier", title: "Modifier tout le sujet", onclick: () => editer(), edit: true }))),
       h("div", { class: "meta" },
         h("span", { textContent: pluriel(etapes.length, "étape") }), sep(),
         h("span", { textContent: pluriel(nbCmd, "commande") }),
@@ -385,7 +434,7 @@ function renderLecture(sujet) {
     liste.append(h("li", { class: "etape" }, h("div", { class: "num", textContent: i + 1 }), etapeLecture(e, [i])));
   });
   root.append(liste);
-  root.append(bouton({ ico: "plus", label: "Ajouter une étape", cls: "dashed add-etape", onclick: ajouterEtape, edit: true }));
+  if (!enCours) root.append(bouton({ ico: "plus", label: "Ajouter une étape", cls: "dashed add-etape", onclick: ajouterEtape, edit: true }));
   return root;
 }
 
@@ -394,14 +443,18 @@ const numeroDe = (chemin) => chemin.map((n) => n + 1).join(".");
 
 /** Contenu d'une étape (ou sous-étape) en lecture, sous-étapes comprises, à tous les niveaux. */
 function etapeLecture(etape, chemin) {
+  if (memeChemin(chemin, cheminEdite())) return editeurEtape(etape, chemin, null);
   const racine = chemin.length === 1;
   const numero = numeroDe(chemin);
+  const enCours = enEdition();
   const corps = h("div", { class: racine ? "etape-body" : "sous-body" },
     h("div", { class: "titre-row" },
       h(racine ? "h3" : "h4", { textContent: etape.titre || (racine ? `Étape ${numero}` : `Sous-étape ${numero}`) }),
-      chemin.length < NIVEAUX_MAX
+      enCours ? pastilleStatut(etape.statut) : menuStatut(etape.statut, (v) => changerStatutLecture(chemin, v), lectureSeule()),
+      !enCours && chemin.length < NIVEAUX_MAX
         ? bouton({ ico: "sub", label: "Sous-étape", cls: "ghost sm add-sub", title: `Ajouter une sous-étape dans ${numero}`, onclick: () => ajouterSousEtape(chemin), edit: true })
-        : null),
+        : null,
+      enCours ? null : bouton({ ico: "pencil", label: "Modifier", cls: "ghost sm add-sub", title: `Modifier ${racine ? "l'étape" : "la sous-étape"} ${numero}`, onclick: () => editer(chemin), edit: true })),
     ...etape.blocs.map((b, j) => renderBloc(b, { chemin, bloc: j })));
   if (etape.sousEtapes.length) {
     const ol = h("ol", { class: "sous-etapes" });
@@ -416,8 +469,12 @@ function etapeLecture(etape, chemin) {
 
 /** Ajoute une étape (passe en édition si besoin) et place le curseur dans son titre. */
 async function ajouterEtape() {
-  await editer();
-  if (!enEdition()) return;
+  if (!enEdition()) {
+    await fileTaches;
+    if (!sujetCourant() || enEdition()) return;
+    commencerEdition();
+    state.focusChemin = [state.draft.etapes.length];
+  }
   state.draft.etapes.push({ titre: "", blocs: [], sousEtapes: [] });
   focusApres = `e${state.draft.etapes.length - 1}`;
   renderMain();
@@ -425,8 +482,13 @@ async function ajouterEtape() {
 
 /** Ajoute une sous-étape dans l'étape `chemin` (passe en édition si besoin). */
 async function ajouterSousEtape(chemin) {
-  await editer();
-  if (!enEdition()) return;
+  if (!enEdition()) {
+    await fileTaches;
+    if (!sujetCourant() || enEdition()) return;
+    commencerEdition();
+    const p = trouverPartie(state.draft.etapes, chemin);
+    state.focusChemin = p ? [...chemin, p.sousEtapes.length] : null;
+  }
   const parent = trouverPartie(state.draft.etapes, chemin);
   if (!parent || chemin.length >= NIVEAUX_MAX) return;
   parent.sousEtapes.push({ titre: "", blocs: [], sousEtapes: [] });
@@ -462,11 +524,52 @@ function commencerEdition() {
 }
 
 /** Passe en édition une fois les cases cochées enregistrées (sinon le brouillon partirait d'un updated_at périmé). */
-async function editer() {
+async function editer(chemin = null) {
   await fileTaches;
   if (!sujetCourant() || enEdition()) return;
   commencerEdition();
+  state.focusChemin = chemin;
+  if (chemin) focusApres = cleDe(chemin);
   renderMain();
+}
+
+// ---------- Images ----------
+
+/** Réduit une image (≤ 1600 px de large) en WebP, sinon JPEG. */
+async function compresserImage(fichier) {
+  const bmp = await createImageBitmap(fichier);
+  const echelle = Math.min(1, 1600 / bmp.width);
+  const c = h("canvas", { width: Math.round(bmp.width * echelle), height: Math.round(bmp.height * echelle) });
+  c.getContext("2d").drawImage(bmp, 0, 0, c.width, c.height);
+  bmp.close?.();
+  const versBlob = (type) => new Promise((ok) => c.toBlob(ok, type, 0.85));
+  const webp = await versBlob("image/webp");
+  return webp?.type === "image/webp" ? webp : versBlob("image/jpeg");
+}
+
+/** Compresse, envoie et ajoute les images à la fin des blocs donnés (étape du brouillon). */
+async function ajouterImages(fichiers, blocs) {
+  const images = [...fichiers].filter((f) => f.type.startsWith("image/"));
+  if (!images.length || lectureSeule()) return;
+  const id = state.draft?.id;
+  message(images.length > 1 ? `Envoi de ${images.length} images…` : "Envoi de l'image…", true);
+  try {
+    for (const f of images) {
+      const src = await uploadImage(await compresserImage(f), id);
+      blocs.push({ type: "image", src, legende: "" });
+    }
+    message("");
+  } catch (e) {
+    message(e.message || "Impossible d'envoyer l'image.");
+  }
+  if (enEdition() && state.draft.id === id) renderMain();
+}
+
+/** Blocs de l'étape éditée où se trouve l'élément (sinon de l'étape éditée seule). */
+function blocsCibles(el) {
+  const carte = el?.closest?.("[data-chemin]");
+  const chemin = carte ? carte.dataset.chemin.split(",").map(Number) : cheminEdite();
+  return chemin ? trouverPartie(state.draft.etapes, chemin)?.blocs : undefined;
 }
 
 let focusApres = null; // data-cle du champ à focaliser après le prochain rendu
@@ -501,6 +604,7 @@ const TYPES_BLOC = {
   texte: { ico: "text", nom: "Texte" },
   commande: { ico: "terminal", nom: "Commande" },
   taches: { ico: "list", nom: "Checklist" },
+  image: { ico: "image", nom: "Image" },
 };
 
 /** Éditeur d'une checklist : Entrée ajoute une tâche, Retour arrière sur une tâche vide la retire. */
@@ -534,6 +638,10 @@ function editeurBlocs(blocs, cle) {
     let contenu;
     if (bloc.type === "taches") {
       contenu = editeurTaches(bloc, cleBloc);
+    } else if (bloc.type === "image") {
+      contenu = h("div", { class: "image-edit" },
+        h("img", { src: imageUrl(bloc.src), alt: "" }),
+        champCle(h("input", { value: bloc.legende, placeholder: "Légende (facultatif)", oninput: (e) => { bloc.legende = e.target.value; } }), cleBloc));
     } else {
       const commande = bloc.type === "commande";
       contenu = champCle(autoTaille(h("textarea", {
@@ -557,6 +665,13 @@ function adders(blocs, cle, extra = null) {
     bouton({ ico: "text", label: "Texte", cls: "dashed sm", onclick: () => ajouter({ type: "texte", contenu: "" }) }),
     bouton({ ico: "terminal", label: "Commande", cls: "dashed sm", onclick: () => ajouter({ type: "commande", contenu: "" }) }),
     bouton({ ico: "list", label: "Checklist", cls: "dashed sm", onclick: () => ajouter({ type: "taches", items: [{ texte: "", fait: false }] }, "-0") }),
+    bouton({
+      ico: "image", label: "Image", cls: "dashed sm", title: "Ajouter une image (ou Ctrl+V d'une capture)",
+      onclick: () => {
+        const choix = h("input", { type: "file", accept: "image/*", multiple: true, onchange: () => ajouterImages(choix.files, blocs) });
+        choix.click();
+      },
+    }),
     extra);
 }
 
@@ -565,13 +680,15 @@ function editeurEtape(etape, chemin, liste) {
   const racine = chemin.length === 1;
   const cle = cleDe(chemin);
   const numero = numeroDe(chemin);
-  const corps = h("div", { class: racine ? "etape-body card" : "sous-body card sub" },
+  const seule = liste === null; // étape éditée seule, au milieu de la lecture
+  const corps = h("div", { class: `${racine ? "etape-body card" : "sous-body card sub"}${seule ? " seule" : ""}` },
     h("div", { class: "etape-head" },
       champCle(h("input", {
         value: etape.titre, placeholder: racine ? `Titre de l'étape ${numero}` : `Titre de la sous-étape ${numero}`,
         oninput: (e) => { etape.titre = e.target.value; },
       }), cle),
-      actions(liste, chemin.at(-1), {
+      menuStatut(etape.statut, (v) => { if (v) etape.statut = v; else delete etape.statut; renderMain(); }),
+      seule ? null : actions(liste, chemin.at(-1), {
         titre: racine ? "Supprimer cette étape ?" : "Supprimer cette sous-étape ?",
         message: `« ${etape.titre || "Sans titre"} » et tout son contenu (sous-étapes comprises) seront retirés du brouillon.`,
       })),
@@ -587,7 +704,32 @@ function editeurEtape(etape, chemin, liste) {
     });
     corps.append(ol);
   }
+  corps.dataset.chemin = chemin.join(",");
+  corps.addEventListener("dragover", (e) => { if (e.dataTransfer?.types.includes("Files")) { e.preventDefault(); e.stopPropagation(); } });
+  corps.addEventListener("drop", (e) => {
+    if (!e.dataTransfer?.files.length) return;
+    e.preventDefault();
+    e.stopPropagation();
+    ajouterImages(e.dataTransfer.files, etape.blocs);
+  });
+  if (seule) corps.append(barreEdition(`Modification de ${racine ? "l'étape" : "la sous-étape"} ${numero}`));
   return corps;
+}
+
+/** Barre Annuler / Enregistrer du brouillon. */
+function barreEdition(texte) {
+  return h("div", { class: "save-bar" },
+    h("span", { class: "save-hint", textContent: texte }),
+    h("div", { class: "spacer" }),
+    bouton({
+      label: "Annuler", cls: "ghost",
+      onclick: async () => {
+        if (!(await peutQuitter())) return;
+        state.draft = null;
+        renderMain();
+      },
+    }),
+    enregistrerBtn());
 }
 
 function renderEdition() {
@@ -609,18 +751,7 @@ function renderEdition() {
   });
   root.append(liste);
   root.append(bouton({ ico: "plus", label: "Ajouter une étape", cls: "dashed add-etape", onclick: ajouterEtape }));
-  root.append(h("div", { class: "save-bar" },
-    h("span", { class: "save-hint", textContent: "Mode édition" }),
-    h("div", { class: "spacer" }),
-    bouton({
-      label: "Annuler", cls: "ghost",
-      onclick: async () => {
-        if (!(await peutQuitter())) return;
-        state.draft = null;
-        renderMain();
-      },
-    }),
-    enregistrerBtn()));
+  root.append(barreEdition("Mode édition"));
   return root;
 }
 
@@ -666,7 +797,11 @@ function renderMain() {
   const s = sujetCourant();
   zone.replaceChildren();
   if (!s) zone.append(state.echecChargement || !state.pret ? h("div") : renderAccueil());
-  else zone.append(enEdition() ? renderEdition() : renderLecture(s));
+  else {
+    // Étape éditée seule devenue introuvable (déplacée, rechargement) : on passe à l'édition complète.
+    if (cheminEdite() && !trouverPartie(state.draft.etapes, cheminEdite())) state.focusChemin = null;
+    zone.append(enEdition() && !cheminEdite() ? renderEdition() : renderLecture(s));
+  }
   if (focusApres) {
     zone.querySelector(`[data-cle="${focusApres}"]`)?.focus();
     focusApres = null;
@@ -721,6 +856,16 @@ document.addEventListener("keydown", (e) => {
 $("add-domaine").addEventListener("click", actionNouveauDomaine);
 $("export").addEventListener("click", exporter);
 window.addEventListener("pagehide", memoriserSession);
+// Coller une capture (Ctrl+V) pendant l'édition : dans l'étape où se trouve le curseur.
+document.addEventListener("paste", (e) => {
+  if (!enEdition()) return;
+  const fichiers = [...(e.clipboardData?.files ?? [])].filter((f) => f.type.startsWith("image/"));
+  if (!fichiers.length) return;
+  e.preventDefault();
+  const blocs = blocsCibles(document.activeElement);
+  if (!blocs) { message("Clique d'abord dans l'étape où mettre l'image, puis Ctrl+V.", true); return; }
+  ajouterImages(fichiers, blocs);
+});
 // Les modifications non enregistrées ne sont pas conservées localement : on prévient avant de quitter.
 window.addEventListener("beforeunload", (e) => { if (modifie()) e.preventDefault(); });
 // Lien ou URL modifiée à la main (#<id>) : ouvre ce sujet.
@@ -728,6 +873,8 @@ window.addEventListener("hashchange", async () => {
   const id = idDansUrl();
   if (id === state.courant) return;
   if (!(await peutQuitter())) { memoriserSession(); return; }
+  // Sujet pas encore chargé (créé ailleurs depuis) : on relit la base avant d'abandonner.
+  if (id && !state.sujets.some((x) => x.id === id)) await charger({ silencieux: true });
   state.courant = id && state.sujets.some((x) => x.id === id) ? id : null;
   state.draft = null;
   renderTree();

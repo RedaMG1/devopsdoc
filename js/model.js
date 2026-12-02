@@ -2,14 +2,26 @@
 
 const estObjet = (x) => x !== null && typeof x === "object" && !Array.isArray(x);
 const chaine = (x) => (typeof x === "string" ? x : "");
-const TYPES_BLOC = ["texte", "commande", "taches"];
+const TYPES_BLOC = ["texte", "commande", "taches", "image"];
+
+/** Statuts possibles d'une étape (facultatif : absent = aucun statut). */
+export const STATUTS = [
+  { id: "afaire", nom: "À faire" },
+  { id: "encours", nom: "En cours" },
+  { id: "fait", nom: "Fait" },
+  { id: "bloque", nom: "Bloqué" },
+];
+const estStatut = (x) => STATUTS.some((s) => s.id === x);
 
 function normalizeBlocs(raw) {
   return (Array.isArray(raw) ? raw : [])
     .filter((b) => estObjet(b) && TYPES_BLOC.includes(b.type))
-    .map((b) => (b.type === "taches"
-      ? { type: "taches", items: (Array.isArray(b.items) ? b.items : []).filter(estObjet).map((t) => ({ texte: chaine(t.texte), fait: t.fait === true })) }
-      : { type: b.type, contenu: chaine(b.contenu) }));
+    .filter((b) => b.type !== "image" || chaine(b.src))
+    .map((b) => {
+      if (b.type === "taches") return { type: "taches", items: (Array.isArray(b.items) ? b.items : []).filter(estObjet).map((t) => ({ texte: chaine(t.texte), fait: t.fait === true })) };
+      if (b.type === "image") return { type: "image", src: b.src, legende: chaine(b.legende) };
+      return { type: b.type, contenu: chaine(b.contenu) };
+    });
 }
 
 /** Profondeur maximale d'imbrication : 1 → 1.1 → 1.1.1 → 1.1.1.1. */
@@ -17,8 +29,8 @@ export const NIVEAUX_MAX = 4;
 
 /**
  * Normalise des étapes potentiellement malformées.
- * Étape = { titre, blocs, sousEtapes: [Étape] } (imbrication jusqu'à NIVEAUX_MAX niveaux ; au-delà, ignoré).
- * Bloc = { type: "texte"|"commande", contenu } | { type: "taches", items: [{ texte, fait }] }.
+ * Étape = { titre, blocs, sousEtapes: [Étape], statut? } (imbrication jusqu'à NIVEAUX_MAX niveaux ; au-delà, ignoré).
+ * Bloc = { type: "texte"|"commande", contenu } | { type: "taches", items: [{ texte, fait }] } | { type: "image", src, legende }.
  */
 export function normalizeEtapes(raw, niveau = 1) {
   if (!Array.isArray(raw) || niveau > NIVEAUX_MAX) return [];
@@ -26,6 +38,7 @@ export function normalizeEtapes(raw, niveau = 1) {
     titre: chaine(e.titre),
     blocs: normalizeBlocs(e.blocs),
     sousEtapes: normalizeEtapes(e.sousEtapes, niveau + 1),
+    ...(estStatut(e.statut) ? { statut: e.statut } : {}),
   }));
 }
 
@@ -46,7 +59,8 @@ export function trouverPartie(etapes, chemin) {
 
 /** Texte cherchable d'un bloc. */
 export function texteBloc(b) {
-  return b.type === "taches" ? b.items.map((t) => t.texte).join("\n") : b.contenu;
+  if (b.type === "taches") return b.items.map((t) => t.texte).join("\n");
+  return b.type === "image" ? b.legende : b.contenu;
 }
 
 /** Nombre de tâches cochées / total (étapes normalisées). */
@@ -69,6 +83,15 @@ export function basculerTache(etapes, { chemin, bloc, item }) {
   const partie = trouverPartie(copie, chemin);
   const t = partie?.blocs[bloc]?.type === "taches" ? partie.blocs[bloc].items[item] : undefined;
   if (t) t.fait = !t.fait;
+  return copie;
+}
+
+/** Change le statut de l'étape désignée par `chemin` ("" = retiré). Renvoie une copie ; chemin ou statut invalide = copie inchangée. */
+export function changerStatut(etapes, chemin, statut) {
+  const copie = structuredClone(etapes);
+  const partie = trouverPartie(copie, chemin);
+  if (!partie || (statut && !estStatut(statut))) return copie;
+  if (statut) partie.statut = statut; else delete partie.statut;
   return copie;
 }
 
@@ -98,7 +121,7 @@ export function searchNotes(domaines, sujets, query) {
     const etapes = normalizeEtapes(s.etapes);
     const toutes = parties(etapes);
     // Un élément par tâche (pas la checklist entière) pour un extrait précis.
-    const contenus = toutes.flatMap((p) => p.blocs.flatMap((b) => (b.type === "taches" ? b.items.map((t) => t.texte) : [b.contenu])));
+    const contenus = toutes.flatMap((p) => p.blocs.flatMap((b) => (b.type === "taches" ? b.items.map((t) => t.texte) : [texteBloc(b)])));
     const haystack = normalizeText(
       [domaineNom, s.titre, ...toutes.map((p) => p.titre), ...contenus].join("\n"),
     );

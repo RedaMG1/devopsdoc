@@ -115,6 +115,22 @@ export async function saveSujet(sujet) {
   return data;
 }
 
+const BUCKET = "images";
+
+/** Adresse publique d'une image du bucket. */
+export function imageUrl(src) {
+  return `${SUPABASE_URL}/storage/v1/object/public/${BUCKET}/${src.split("/").map(encodeURIComponent).join("/")}`;
+}
+
+/** Envoie une image (déjà compressée) ; renvoie son chemin dans le bucket. */
+export async function uploadImage(blob, sujetId) {
+  const ext = blob.type === "image/webp" ? "webp" : blob.type === "image/png" ? "png" : "jpg";
+  const src = `${sujetId}/${Date.now()}-${Math.random().toString(36).slice(2, 8)}.${ext}`;
+  const { error } = await (await db()).storage.from(BUCKET).upload(src, blob, { contentType: blob.type, cacheControl: "31536000", upsert: false });
+  if (error) throw fail(`Impossible d'envoyer l'image : ${error.message || "erreur inconnue"}`, error);
+  return src;
+}
+
 export async function deleteSujet(id) {
   const { error } = await (await db()).from("sujets").delete().eq("id", id);
   if (error) throw fail("Impossible de supprimer le sujet.", error);

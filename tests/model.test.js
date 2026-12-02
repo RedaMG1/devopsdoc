@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   normalizeEtapes, cleanCommand, normalizeText, searchNotes,
-  moveItem, buildExport, exportFilename, texteBloc, trouverPartie, NIVEAUX_MAX, compterTaches, compterCommandes, basculerTache,
+  moveItem, buildExport, exportFilename, texteBloc, trouverPartie, NIVEAUX_MAX, compterTaches, compterCommandes, basculerTache, changerStatut, STATUTS,
 } from "../js/model.js";
 
 test("normalizeEtapes : entrées invalides", () => {
@@ -152,4 +152,34 @@ test("imbrication : trouverPartie et limite de profondeur", () => {
 test("searchNotes : trouve au 3e niveau", () => {
   const r = searchNotes(domaines, [{ id: "s3", domaine_id: "d1", titre: "T", etapes: riche }], "fstab redemarrer");
   assert.equal(r.length, 1);
+});
+
+test("normalizeEtapes : statut et blocs image", () => {
+  const raw = [{
+    titre: "A", statut: "encours",
+    blocs: [{ type: "image", src: "s/a.webp", legende: "Capture" }, { type: "image", src: "" }, { type: "image", src: "s/b.webp" }],
+    sousEtapes: [{ titre: "B", statut: "nimporte" }, { titre: "C", statut: "bloque" }],
+  }];
+  assert.deepEqual(normalizeEtapes(raw), [{
+    titre: "A", statut: "encours",
+    blocs: [{ type: "image", src: "s/a.webp", legende: "Capture" }, { type: "image", src: "s/b.webp", legende: "" }],
+    sousEtapes: [{ titre: "B", blocs: [], sousEtapes: [] }, { titre: "C", blocs: [], sousEtapes: [], statut: "bloque" }],
+  }]);
+  assert.deepEqual(STATUTS.map((s) => s.id), ["afaire", "encours", "fait", "bloque"]);
+});
+
+test("changerStatut : copie, statut vide = retiré, chemin invalide = inchangé", () => {
+  const e = normalizeEtapes([{ titre: "A", sousEtapes: [{ titre: "B" }] }]);
+  const a = changerStatut(e, [0, 0], "fait");
+  assert.equal(a[0].sousEtapes[0].statut, "fait");
+  assert.equal(e[0].sousEtapes[0].statut, undefined);
+  assert.equal("statut" in changerStatut(a, [0, 0], "")[0].sousEtapes[0], false);
+  assert.deepEqual(changerStatut(e, [3], "fait"), e);
+  assert.deepEqual(changerStatut(e, [0], "inconnu"), e);
+});
+
+test("searchNotes : légende d'image", () => {
+  const ss = [{ id: "s4", domaine_id: "d1", titre: "T", etapes: [{ titre: "x", blocs: [{ type: "image", src: "a.webp", legende: "Gestion de l'impression" }] }] }];
+  assert.equal(searchNotes(domaines, ss, "impression").length, 1);
+  assert.equal(texteBloc({ type: "image", src: "a", legende: "L" }), "L");
 });
