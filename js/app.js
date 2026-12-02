@@ -1,4 +1,4 @@
-// Interface d'Opsy : arbre, lecture, édition, recherche, export, thèmes.
+// Interface d'Ops : arbre, lecture, édition, recherche, export, thèmes.
 import {
   normalizeEtapes, cleanCommand, searchNotes, moveItem, buildExport, exportFilename,
   compterTaches, compterCommandes, basculerTache, changerStatut, trouverPartie, NIVEAUX_MAX, STATUTS,
@@ -84,7 +84,7 @@ const pluriel = (n, mot) => `${n} ${mot}${n > 1 ? "s" : ""}`;
 // Seul l'emplacement est mémorisé : le sujet ouvert (dans l'URL, #<id>), les domaines dépliés et le défilement.
 // Le contenu, lui, vient toujours de Supabase.
 
-const CLE_SESSION = "opsy-session";
+const CLE_SESSION = "ops-session";
 let scrollARestaurer = null; // position de défilement à remettre après le premier rendu complet
 
 const idDansUrl = () => decodeURIComponent(location.hash.slice(1)) || null;
@@ -536,7 +536,7 @@ function renderAccueil() {
   const vide = !state.domaines.length;
   return h("div", { class: "welcome" },
     h("div", { class: "welcome-logo", textContent: ">_" }),
-    h("h1", { textContent: vide ? "Bienvenue dans Opsy" : "Opsy" }),
+    h("h1", { textContent: vide ? "Bienvenue dans Ops" : "Ops" }),
     h("p", {
       textContent: vide
         ? "Crée un domaine (Kubernetes, Docker…), puis des sujets avec leurs étapes et leurs commandes prêtes à copier."

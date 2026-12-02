@@ -1,4 +1,4 @@
-# Opsy
+# Ops
 
 Mon carnet personnel de procédures DevOps : domaines, sujets, étapes pas à pas, commandes prêtes à copier, checklists, captures d'écran et statut par étape.
 

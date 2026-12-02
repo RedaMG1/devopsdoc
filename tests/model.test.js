@@ -72,7 +72,7 @@ test("buildExport trie par position", () => {
 });
 
 test("exportFilename", () => {
-  assert.equal(exportFilename(new Date(2026, 10, 30)), "opsy-2026-11-30.json");
+  assert.equal(exportFilename(new Date(2026, 10, 30)), "ops-2026-11-30.json");
 });
 
 test("normalizeEtapes : sous-étapes et checklists", () => {

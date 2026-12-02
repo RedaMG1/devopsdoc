@@ -1,7 +1,7 @@
 {
-  "name": "Opsy",
-  "short_name": "Opsy",
-  "description": "Opsy — mes procédures et commandes DevOps",
+  "name": "Ops",
+  "short_name": "Ops",
+  "description": "Ops — mes procédures et commandes DevOps",
   "lang": "fr",
   "start_url": "./",
   "scope": "./",

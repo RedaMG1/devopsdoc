@@ -3,18 +3,20 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Opsy</title>
+  <title>Ops</title>
   <meta name="theme-color" content="#0f1117">
   <script>
     // Applique le thème mémorisé avant l'affichage (évite un flash de couleurs).
     try {
-      // Reprend le thème et la position de l'ancien nom de l'appli (Carnet DevOps).
+      // Reprend le thème et la position des anciens noms de l'appli (Carnet DevOps, Opsy).
       ["theme", "session"].forEach(function (k) {
-        var ancien = localStorage.getItem("carnet-" + k);
-        if (ancien !== null && localStorage.getItem("opsy-" + k) === null) localStorage.setItem("opsy-" + k, ancien);
-        localStorage.removeItem("carnet-" + k);
+        ["opsy-", "carnet-"].forEach(function (p) {
+          var ancien = localStorage.getItem(p + k);
+          if (ancien !== null && localStorage.getItem("ops-" + k) === null) localStorage.setItem("ops-" + k, ancien);
+          localStorage.removeItem(p + k);
+        });
       });
-      var t = localStorage.getItem("opsy-theme"); if (t) document.documentElement.dataset.theme = t;
+      var t = localStorage.getItem("ops-theme"); if (t) document.documentElement.dataset.theme = t;
     } catch (e) {}
   </script>
   <link rel="manifest" href="./manifest.webmanifest">
@@ -27,7 +29,7 @@
     <div class="brand">
       <div class="brand-logo" aria-hidden="true">&gt;_</div>
       <div>
-        <div class="brand-name">Opsy</div>
+        <div class="brand-name">Ops</div>
         <div class="brand-sub">Mes procédures DevOps</div>
       </div>
     </div>
