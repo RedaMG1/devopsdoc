@@ -278,6 +278,16 @@ kbd {
   background: var(--panel); padding: 10px 14px;
 }
 
+/* Astuce : contenu facultatif, volontairement plus discret que les étapes obligatoires */
+.astuce { border: 1px dashed var(--line-2); border-radius: var(--radius); padding: 10px 14px; }
+.astuce-head { display: flex; align-items: center; gap: 6px; color: var(--muted); font-size: 12.5px; font-weight: 600; }
+.astuce-tag { margin-left: 4px; padding: 2px 8px; border: 1px solid var(--line-2); border-radius: 999px; font-size: 11.5px; font-weight: 500; }
+.astuce .texte { border: 0; border-radius: 0; background: none; padding: 0; color: var(--muted); }
+.astuce > .bloc:last-child { margin-bottom: 0; }
+.astuce .cmd pre { padding: 10px 14px; }
+.bloc-edit.facultatif { border: 1px dashed var(--line-2); border-radius: var(--radius); padding: 10px; }
+.astuce-btn.actif { color: var(--accent); background: var(--accent-soft); }
+
 /* Sous-étapes (1.1, 1.2…) */
 .sous-etapes { list-style: none; margin: 14px 0 0; padding: 0 0 0 14px; border-left: 2px solid var(--line); display: grid; gap: 18px; }
 .sous-etape { display: grid; grid-template-columns: auto 1fr; gap: 10px; align-items: start; }
@@ -373,7 +383,7 @@ textarea.mono { font: 13px/1.65 var(--mono); background: var(--code-bg); color: 
   position: sticky; bottom: 0; z-index: 2; display: flex; align-items: center; gap: 8px; margin-top: 24px; padding: 12px 0;
   background: linear-gradient(to bottom, transparent, var(--bg) 30%);
 }
-.save-bar .spacer { flex: 1; }
+.save-bar .spacer, .bloc-edit-head .spacer { flex: 1; }
 .save-hint { color: var(--faint); font-size: 12.5px; }
 
 /* ---------- Fenêtres ---------- */

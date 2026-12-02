@@ -1,7 +1,7 @@
 // Interface d'Ops : arbre, lecture, édition, recherche, export, thèmes.
 import {
   normalizeEtapes, cleanCommand, searchNotes, moveItem, buildExport, exportFilename,
-  compterTaches, compterCommandes, basculerTache, changerStatut, trouverPartie, NIVEAUX_MAX, STATUTS,
+  compterTaches, compterCommandes, basculerTache, grouperBlocs, changerStatut, trouverPartie, NIVEAUX_MAX, STATUTS,
 } from "./model.js";
 import {
   loadAll, createDomaine, renameDomaine, deleteDomaine, createSujet, saveSujet, deleteSujet, uploadImage, imageUrl,
@@ -430,6 +430,13 @@ function renderBloc(bloc, chemin) {
   return h("div", { class: "bloc texte", textContent: bloc.contenu });
 }
 
+/** Cadre d'une astuce : contenu facultatif, hors du déroulé obligatoire. */
+function renderAstuce(blocs) {
+  return h("aside", { class: "bloc astuce" },
+    h("div", { class: "astuce-head" }, icon("bulb", 14), h("span", { textContent: "Astuce" }), h("span", { class: "astuce-tag", textContent: "Facultatif" })),
+    ...blocs);
+}
+
 function dateFr(iso) {
   const d = iso ? new Date(iso) : null;
   return d && !Number.isNaN(d.getTime())
@@ -490,7 +497,10 @@ function etapeLecture(etape, chemin) {
         ? bouton({ ico: "sub", label: "Sous-étape", cls: "ghost sm add-sub", title: `Ajouter une sous-étape dans ${numero}`, onclick: () => ajouterSousEtape(chemin), edit: true })
         : null,
       enCours ? null : bouton({ ico: "pencil", label: "Modifier", cls: "ghost sm add-sub", title: `Modifier ${racine ? "l'étape" : "la sous-étape"} ${numero}`, onclick: () => editer(chemin), edit: true })),
-    ...etape.blocs.map((b, j) => renderBloc(b, { chemin, bloc: j })));
+    ...grouperBlocs(etape.blocs).flatMap((g) => {
+      const rendus = g.blocs.map(({ bloc, index }) => renderBloc(bloc, { chemin, bloc: index }));
+      return g.facultatif ? [renderAstuce(rendus)] : rendus;
+    }));
   if (etape.sousEtapes.length) {
     const ol = h("ol", { class: "sous-etapes" });
     etape.sousEtapes.forEach((se, k) => {
@@ -685,9 +695,17 @@ function editeurBlocs(blocs, cle) {
         oninput: (e) => { bloc.contenu = e.target.value; },
       })), cleBloc);
     }
-    return h("div", { class: "bloc-edit" },
+    const bascule = bouton({
+      ico: "bulb", label: "Astuce", cls: `ghost sm astuce-btn${bloc.facultatif ? " actif" : ""}`,
+      title: bloc.facultatif ? "Facultatif : cliquer pour le rendre obligatoire" : "Marquer comme astuce (facultatif)",
+      onclick: () => { if (bloc.facultatif) delete bloc.facultatif; else bloc.facultatif = true; renderMain(); },
+    });
+    bascule.setAttribute("aria-pressed", String(bloc.facultatif === true));
+    return h("div", { class: `bloc-edit${bloc.facultatif ? " facultatif" : ""}` },
       h("div", { class: "bloc-edit-head" },
         h("span", { class: `chip chip-${bloc.type}` }, icon(type.ico, 12), type.nom),
+        h("div", { class: "spacer" }),
+        bascule,
         actions(blocs, j, { titre: "Supprimer ce bloc ?" })),
       contenu);
   });

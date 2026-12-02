@@ -18,9 +18,10 @@ function normalizeBlocs(raw) {
     .filter((b) => estObjet(b) && TYPES_BLOC.includes(b.type))
     .filter((b) => b.type !== "image" || chaine(b.src))
     .map((b) => {
-      if (b.type === "taches") return { type: "taches", items: (Array.isArray(b.items) ? b.items : []).filter(estObjet).map((t) => ({ texte: chaine(t.texte), fait: t.fait === true })) };
-      if (b.type === "image") return { type: "image", src: b.src, legende: chaine(b.legende) };
-      return { type: b.type, contenu: chaine(b.contenu) };
+      const option = b.facultatif === true ? { facultatif: true } : {};
+      if (b.type === "taches") return { type: "taches", items: (Array.isArray(b.items) ? b.items : []).filter(estObjet).map((t) => ({ texte: chaine(t.texte), fait: t.fait === true })), ...option };
+      if (b.type === "image") return { type: "image", src: b.src, legende: chaine(b.legende), ...option };
+      return { type: b.type, contenu: chaine(b.contenu), ...option };
     });
 }
 
@@ -31,6 +32,7 @@ export const NIVEAUX_MAX = 4;
  * Normalise des étapes potentiellement malformées.
  * Étape = { titre, blocs, sousEtapes: [Étape], statut? } (imbrication jusqu'à NIVEAUX_MAX niveaux ; au-delà, ignoré).
  * Bloc = { type: "texte"|"commande", contenu } | { type: "taches", items: [{ texte, fait }] } | { type: "image", src, legende }.
+ * Tout bloc peut porter `facultatif: true` (astuce, pas obligatoire).
  */
 export function normalizeEtapes(raw, niveau = 1) {
   if (!Array.isArray(raw) || niveau > NIVEAUX_MAX) return [];
@@ -55,6 +57,18 @@ export function trouverPartie(etapes, chemin) {
     liste = partie.sousEtapes;
   }
   return partie;
+}
+
+/** Regroupe les blocs facultatifs qui se suivent ; chaque bloc garde son index d'origine. */
+export function grouperBlocs(blocs) {
+  const groupes = [];
+  blocs.forEach((bloc, index) => {
+    const facultatif = bloc.facultatif === true;
+    const dernier = groupes.at(-1);
+    if (facultatif && dernier?.facultatif) dernier.blocs.push({ bloc, index });
+    else groupes.push({ facultatif, blocs: [{ bloc, index }] });
+  });
+  return groupes;
 }
 
 /** Texte cherchable d'un bloc. */

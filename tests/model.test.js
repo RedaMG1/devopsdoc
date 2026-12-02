@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   normalizeEtapes, cleanCommand, normalizeText, searchNotes,
-  moveItem, buildExport, exportFilename, texteBloc, trouverPartie, NIVEAUX_MAX, compterTaches, compterCommandes, basculerTache, changerStatut, STATUTS,
+  moveItem, buildExport, exportFilename, texteBloc, trouverPartie, NIVEAUX_MAX, compterTaches, compterCommandes, basculerTache, changerStatut, STATUTS, grouperBlocs,
 } from "../js/model.js";
 
 test("normalizeEtapes : entrées invalides", () => {
@@ -182,4 +182,26 @@ test("searchNotes : légende d'image", () => {
   const ss = [{ id: "s4", domaine_id: "d1", titre: "T", etapes: [{ titre: "x", blocs: [{ type: "image", src: "a.webp", legende: "Gestion de l'impression" }] }] }];
   assert.equal(searchNotes(domaines, ss, "impression").length, 1);
   assert.equal(texteBloc({ type: "image", src: "a", legende: "L" }), "L");
+});
+
+test("normalizeEtapes : bloc facultatif (astuce) conservé sur tous les types, absent sinon", () => {
+  const blocs = [
+    { type: "texte", contenu: "a", facultatif: true },
+    { type: "commande", contenu: "b", facultatif: true },
+    { type: "taches", items: [], facultatif: true },
+    { type: "image", src: "s/a.webp", legende: "", facultatif: true },
+  ];
+  assert.deepEqual(normalizeEtapes([{ titre: "A", blocs }])[0].blocs, blocs);
+  assert.deepEqual(
+    normalizeEtapes([{ titre: "A", blocs: [{ type: "texte", contenu: "a", facultatif: "oui" }, { type: "texte", contenu: "b", facultatif: false }] }])[0].blocs,
+    [{ type: "texte", contenu: "a" }, { type: "texte", contenu: "b" }],
+  );
+});
+
+test("grouperBlocs : les blocs facultatifs qui se suivent forment une seule astuce, les index sont gardés", () => {
+  const b = (contenu, facultatif) => ({ type: "texte", contenu, ...(facultatif ? { facultatif: true } : {}) });
+  const g = grouperBlocs([b("a"), b("b", true), b("c", true), b("d"), b("e", true)]);
+  assert.deepEqual(g.map((x) => [x.facultatif, x.blocs.map((y) => y.index)]), [[false, [0]], [true, [1, 2]], [false, [3]], [true, [4]]]);
+  assert.equal(g[1].blocs[1].bloc.contenu, "c");
+  assert.deepEqual(grouperBlocs([]), []);
 });
