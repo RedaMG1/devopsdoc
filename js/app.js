@@ -739,8 +739,49 @@ window.addEventListener("pagehide", memoriserSession);
 document.addEventListener("input", memoriserBientot);
 $("main").addEventListener("scroll", memoriserBientot, { passive: true });
 
+/**
+ * Après une lecture en ligne : un brouillon basé sur une version périmée du sujet ne doit jamais masquer
+ * (ni écraser à l'enregistrement) la version en ligne, modifiée entre-temps dans un autre navigateur.
+ * - brouillon sans modification : remplacé par la version en ligne (en édition s'il était ouvert dans cette page) ;
+ * - brouillon modifié restauré après F5 : mis de côté, l'utilisateur choisira (renvoyé) ;
+ * - brouillon modifié dans cette page : gardé, le conflit sera signalé à l'enregistrement.
+ */
+function reconcilierBrouillon() {
+  const restaure = brouillonRestaure;
+  brouillonRestaure = false;
+  const s = sujetCourant();
+  if (!state.draft || !s || s.updated_at === state.draft.updated_at) return null;
+  if (!modifie()) {
+    state.draft = null;
+    if (!restaure) commencerEdition();
+    return null;
+  }
+  if (!restaure) return null;
+  const perime = state.draft;
+  state.draft = null;
+  return perime;
+}
+
+/** Propose de reprendre un brouillon modifié d'avant le F5 alors que le sujet a changé ailleurs depuis. */
+async function proposerBrouillonPerime(perime) {
+  const reprendre = await confirmer({
+    titre: "Ce sujet a été modifié ailleurs",
+    message: "Ce navigateur avait un brouillon non enregistré, mais le sujet a été modifié depuis (autre navigateur ou appareil). La version en ligne est affichée. Reprendre le brouillon et l'enregistrer remplacerait la version en ligne.",
+    ok: "Reprendre mon brouillon",
+    annuler: "Garder la version en ligne",
+    danger: true,
+    focusAnnuler: true,
+  });
+  const s = sujetCourant();
+  if (!reprendre || !s || s.id !== perime.id || enEdition()) return;
+  state.original = JSON.stringify({ ...perime, updated_at: s.updated_at, etapes: normalizeEtapes(s.etapes), titre: s.titre });
+  state.draft = { ...perime, updated_at: s.updated_at };
+  renderMain();
+}
+
 async function charger({ silencieux = false } = {}) {
   if (!silencieux) message("");
+  let perime = null;
   try {
     const data = await loadAll();
     if (data.fromCache && state.chargeEnLigne) {
@@ -750,15 +791,7 @@ async function charger({ silencieux = false } = {}) {
       Object.assign(state, { domaines: data.domaines, sujets: data.sujets, fromCache: data.fromCache, echecChargement: false });
       if (!data.fromCache) state.chargeEnLigne = true;
       if (state.courant && !sujetCourant()) { state.courant = null; state.draft = null; }
-      if (brouillonRestaure && !data.fromCache) {
-        brouillonRestaure = false;
-        const s = sujetCourant();
-        if (state.draft && s && s.updated_at !== state.draft.updated_at) {
-          // Brouillon d'avant le F5 sur un sujet modifié depuis : l'utilisateur choisit en connaissance de cause.
-          state.draft.updated_at = s.updated_at;
-          message("Brouillon restauré, mais ce sujet a été modifié depuis. « Enregistrer » remplacera la version en ligne, « Annuler » la garde.", true);
-        }
-      }
+      if (!data.fromCache) perime = reconcilierBrouillon();
     }
   } catch (e) {
     if (!state.domaines.length) state.echecChargement = true;
@@ -779,6 +812,15 @@ async function charger({ silencieux = false } = {}) {
     // Après l'ajustement de hauteur des zones de texte (lui aussi en requestAnimationFrame).
     requestAnimationFrame(() => { $("main").scrollTop = y; });
   }
+  if (perime) proposerBrouillonPerime(perime);
+}
+
+/** Recharge les données quand on revient sur la page (onglet ou fenêtre), sauf modifications en cours. */
+let dernierRetour = 0;
+function rechargerAuRetour() {
+  if (!state.pret || !navigator.onLine || modifie() || Date.now() - dernierRetour < 3000) return;
+  dernierRetour = Date.now();
+  charger({ silencieux: true });
 }
 
 function rafraichirModeLecture() {
@@ -794,8 +836,9 @@ window.addEventListener("online", () => {
 });
 document.addEventListener("visibilitychange", () => {
   if (document.visibilityState === "hidden") { memoriserSession(); return; }
-  if (document.visibilityState === "visible" && navigator.onLine && !enEdition()) charger({ silencieux: true });
+  if (document.visibilityState === "visible") rechargerAuRetour();
 });
+window.addEventListener("focus", rechargerAuRetour);
 
 if ("serviceWorker" in navigator) {
   navigator.serviceWorker.register("./sw.js").catch((e) => console.warn("Service worker non enregistré :", e));

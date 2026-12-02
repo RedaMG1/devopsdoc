@@ -35,18 +35,19 @@ export function demanderTexte({ titre, label = "", valeur = "", ok = "Valider", 
 }
 
 /** Demande une confirmation. Résout avec true (confirmé) ou false. */
-export function confirmer({ titre, message = "", ok = "Confirmer", danger = false }) {
+export function confirmer({ titre, message = "", ok = "Confirmer", annuler = "Annuler", danger = false, focusAnnuler = false }) {
   return new Promise((resolve) => {
     let dlg;
     const valider = h("button", { type: "button", class: `btn ${danger ? "danger-solid" : "primary"}`, textContent: ok, onclick: () => dlg.close("ok") });
+    const renoncer = h("button", { type: "button", class: "btn ghost", textContent: annuler, onclick: () => dlg.close("") });
     const box = h("div", { class: "dlg-box" },
       h("div", { class: `dlg-icon${danger ? " danger" : ""}` }, icon(danger ? "trash" : "alert", 18)),
       h("h3", { textContent: titre }),
       message ? h("p", { class: "dlg-msg", textContent: message }) : null,
       h("div", { class: "dlg-actions" },
-        h("button", { type: "button", class: "btn ghost", textContent: "Annuler", onclick: () => dlg.close("") }),
+        renoncer,
         valider));
     dlg = ouvrir(box, (rv) => resolve(rv === "ok"));
-    valider.focus();
+    (focusAnnuler ? renoncer : valider).focus();
   });
 }
