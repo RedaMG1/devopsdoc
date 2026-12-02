@@ -1,7 +1,6 @@
-// Accès aux données (Supabase) avec cache local de secours.
+// Accès aux données : tout le contenu vient de Supabase (aucune copie locale des notes).
 import { SUPABASE_URL, SUPABASE_KEY } from "./config.js";
 
-const CACHE_KEY = "carnet-devops-cache";
 export const SUPABASE_JS_URL = "https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.0/+esm";
 
 let clientPromise = null;
@@ -19,25 +18,6 @@ async function db() {
   } catch (e) {
     throw fail("Impossible de charger la bibliothèque de données (connexion indisponible ?).", e);
   }
-}
-
-function readCache() {
-  try {
-    const c = JSON.parse(localStorage.getItem(CACHE_KEY));
-    if (c && Array.isArray(c.domaines) && Array.isArray(c.sujets)) return c;
-  } catch {}
-  return null;
-}
-
-function writeCache(domaines, sujets) {
-  try {
-    localStorage.setItem(CACHE_KEY, JSON.stringify({ domaines, sujets }));
-  } catch {}
-}
-
-/** Met à jour le cache local (à appeler après chaque modification réussie). */
-export function saveCache(domaines, sujets) {
-  writeCache(domaines, sujets);
 }
 
 function fail(message, error) {
@@ -72,27 +52,25 @@ async function chargerDistant() {
   return { d, s };
 }
 
+/** Lit domaines et sujets depuis Supabase. */
 export async function loadAll() {
   if (typeof navigator !== "undefined" && navigator.onLine === false) {
-    const cache = readCache();
-    if (cache) return { ...cache, fromCache: true };
-    throw Object.assign(new Error("Impossible de charger les données : connexion indisponible et aucun cache local."), { reseau: true });
+    throw Object.assign(new Error("Impossible de charger les notes : connexion indisponible."), { reseau: true });
   }
   try {
     const { d, s } = await avecDelai(chargerDistant(), DELAI_MS);
-    writeCache(d.data, s.data);
-    return { domaines: d.data, sujets: s.data, fromCache: false };
+    return { domaines: d.data, sujets: s.data };
   } catch (e) {
-    console.warn("Chargement distant impossible, utilisation du cache :", e);
-    const cache = readCache();
-    if (cache) return { ...cache, fromCache: true };
     const reseau = estErreurReseau(e);
     throw Object.assign(
-      fail(reseau ? "Impossible de charger les données : connexion indisponible et aucun cache local."
-        : `Impossible de charger les données : ${e?.message || "erreur inconnue"}`, e),
+      fail(reseau ? "Impossible de joindre la base. Si le projet Supabase est en pause, réveille-le depuis supabase.com"
+        : `Impossible de charger les notes : ${e?.message || "erreur inconnue"}`, e),
       { reseau });
   }
 }
+
+/** Supprime l'ancienne copie locale des notes (versions précédentes de l'appli). */
+try { localStorage.removeItem("carnet-devops-cache"); } catch {}
 
 export async function createDomaine(nom, position = 0) {
   const { data, error } = await (await db()).from("domaines").insert({ nom, position }).select().single();

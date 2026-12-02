@@ -4,7 +4,7 @@ import {
   compterTaches, compterCommandes, basculerTache, trouverPartie, NIVEAUX_MAX,
 } from "./model.js";
 import {
-  loadAll, saveCache, createDomaine, renameDomaine, deleteDomaine, createSujet, saveSujet, deleteSujet,
+  loadAll, createDomaine, renameDomaine, deleteDomaine, createSujet, saveSujet, deleteSujet,
 } from "./store.js";
 import { h, icon } from "./dom.js";
 import { demanderTexte, confirmer } from "./dialog.js";
@@ -13,14 +13,12 @@ import { THEMES, themeCourant, appliquerTheme } from "./theme.js";
 const state = {
   domaines: [],
   sujets: [],
-  fromCache: false,
   ouverts: new Set(), // ids des domaines dépliés
   courant: null, // id du sujet affiché
   draft: null, // { id, titre, etapes } en mode édition
   original: "", // sérialisation du brouillon au début de l'édition
   requete: "",
   echecChargement: false,
-  chargeEnLigne: false, // vrai dès qu'un chargement distant a réussi pendant cette session
   pret: false, // premier chargement terminé (évite d'afficher l'accueil vide trop tôt)
 };
 
@@ -36,11 +34,8 @@ function bouton({ ico, label, onclick, cls = "", title = "", edit = false }) {
   return b;
 }
 
-/** Lecture seule : données issues du cache ou navigateur hors ligne. */
-const lectureSeule = () => state.fromCache || !navigator.onLine;
-
-/** Écrit l'état courant dans le cache local (après chaque modification réussie). */
-const majCache = () => { saveCache(state.domaines, state.sujets); majHorsLigne(); };
+/** Lecture seule : navigateur hors ligne. */
+const lectureSeule = () => !navigator.onLine;
 
 function majHorsLigne() {
   const ro = lectureSeule();
@@ -49,13 +44,7 @@ function majHorsLigne() {
   banniere.replaceChildren();
   if (ro) {
     banniere.append(icon("alert"));
-    if (!navigator.onLine) {
-      banniere.append("Hors ligne — lecture seule");
-    } else if (state.fromCache) {
-      banniere.append(
-        h("span", { textContent: "Base injoignable : notes du cache en lecture seule. Si le projet Supabase est en pause, réveille-le depuis supabase.com" }),
-        bouton({ ico: "refresh", label: "Réessayer", onclick: () => charger(), cls: "sm" }));
-    }
+    banniere.append("Hors ligne — lecture seule");
   }
   $("add-domaine").disabled = ro;
   $("export").disabled = state.echecChargement || (!state.domaines.length && !state.sujets.length);
@@ -88,39 +77,36 @@ const parPos = (a, b) => (a.position ?? 0) - (b.position ?? 0);
 const pluriel = (n, mot) => `${n} ${mot}${n > 1 ? "s" : ""}`;
 
 // ---------- Reprise après rafraîchissement ----------
+// Seul l'emplacement est mémorisé : le sujet ouvert (dans l'URL, #<id>), les domaines dépliés et le défilement.
+// Le contenu, lui, vient toujours de Supabase.
 
 const CLE_SESSION = "carnet-session";
 let scrollARestaurer = null; // position de défilement à remettre après le premier rendu complet
-let brouillonRestaure = false; // vrai jusqu'au premier chargement après restauration d'un brouillon
 
-/** Mémorise où on en est (sujet, domaines dépliés, brouillon, défilement). */
+const idDansUrl = () => decodeURIComponent(location.hash.slice(1)) || null;
+
+/** Mémorise où on en est (sujet dans l'URL, domaines dépliés, défilement). */
 function memoriserSession() {
-  if (!state.pret) return; // ne pas écraser la session mémorisée avant de l'avoir restaurée
+  if (!state.pret) return; // ne pas écraser l'emplacement mémorisé avant de l'avoir restauré
+  const hash = state.courant ? "#" + encodeURIComponent(state.courant) : "";
+  if (location.hash !== hash) history.replaceState(null, "", location.pathname + location.search + hash);
   try {
     localStorage.setItem(CLE_SESSION, JSON.stringify({
       courant: state.courant,
       ouverts: [...state.ouverts],
-      draft: state.draft,
-      original: state.draft ? state.original : "",
       scroll: $("main").scrollTop,
     }));
-  } catch { /* stockage indisponible ou plein : pas de reprise */ }
+  } catch { /* stockage indisponible : pas de reprise */ }
 }
 
 function restaurerSession() {
-  try {
-    const s = JSON.parse(localStorage.getItem(CLE_SESSION) ?? "null");
-    if (!s || typeof s !== "object") return;
-    state.courant = typeof s.courant === "string" ? s.courant : null;
-    state.ouverts = new Set(Array.isArray(s.ouverts) ? s.ouverts.filter((x) => typeof x === "string") : []);
-    const d = s.draft;
-    if (d && typeof d === "object" && d.id === state.courant && typeof s.original === "string") {
-      state.draft = { id: d.id, updated_at: d.updated_at ?? null, titre: typeof d.titre === "string" ? d.titre : "", etapes: normalizeEtapes(d.etapes) };
-      state.original = s.original;
-      brouillonRestaure = true;
-    }
-    if (typeof s.scroll === "number" && s.scroll > 0) scrollARestaurer = s.scroll;
-  } catch { /* session illisible : on repart de l'accueil */ }
+  let s = null;
+  try { s = JSON.parse(localStorage.getItem(CLE_SESSION) ?? "null"); } catch { /* illisible */ }
+  if (!s || typeof s !== "object") s = {};
+  const url = idDansUrl();
+  state.courant = url ?? (typeof s.courant === "string" ? s.courant : null);
+  state.ouverts = new Set(Array.isArray(s.ouverts) ? s.ouverts.filter((x) => typeof x === "string") : []);
+  if (state.courant === s.courant && typeof s.scroll === "number" && s.scroll > 0) scrollARestaurer = s.scroll;
 }
 
 let minuteurSession = 0;
@@ -207,7 +193,7 @@ async function actionNouveauDomaine() {
     const d = await createDomaine(nom, nextPosition(state.domaines));
     state.domaines.push(d);
     state.ouverts.add(d.id);
-    majCache();
+    majHorsLigne();
     renderTree();
     renderMain();
   });
@@ -219,7 +205,7 @@ async function actionRenommerDomaine(d) {
   await run(async () => {
     await renameDomaine(d.id, nom);
     d.nom = nom;
-    majCache();
+    majHorsLigne();
     renderTree();
     renderMain();
   });
@@ -240,7 +226,7 @@ async function actionSupprimerDomaine(d) {
     state.domaines = state.domaines.filter((x) => x.id !== d.id);
     state.sujets = state.sujets.filter((s) => s.domaine_id !== d.id);
     if (contientCourant) { state.courant = null; state.draft = null; }
-    majCache();
+    majHorsLigne();
     renderTree();
     renderMain();
   });
@@ -254,7 +240,7 @@ async function actionNouveauSujet(d) {
     const pos = nextPosition(state.sujets.filter((s) => s.domaine_id === d.id));
     const s = await createSujet(d.id, titre, pos);
     state.sujets.push(s);
-    majCache();
+    majHorsLigne();
     state.ouverts.add(d.id);
     state.courant = s.id;
     commencerEdition();
@@ -309,7 +295,7 @@ function basculer(chemin, li, compteur) {
       const saved = await saveSujet({ id, updated_at: cur.updated_at, titre: cur.titre, etapes: cur.etapes });
       cur.updated_at = saved.updated_at;
       etapesConfirmees.set(id, saved.etapes);
-      majCache();
+      majHorsLigne();
     } catch (e) {
       cur.etapes = etapesConfirmees.get(id) ?? cur.etapes;
       message(`Case non enregistrée : ${e.message || "erreur inconnue."}`);
@@ -654,7 +640,7 @@ async function actionEnregistrer() {
     const i = state.sujets.findIndex((x) => x.id === saved.id);
     if (i >= 0) state.sujets[i] = saved; else state.sujets.push(saved);
     state.draft = null;
-    majCache();
+    majHorsLigne();
     renderTree();
     renderMain();
   });
@@ -669,7 +655,7 @@ async function actionSupprimerSujet() {
     state.sujets = state.sujets.filter((x) => x.id !== s.id);
     state.courant = null;
     state.draft = null;
-    majCache();
+    majHorsLigne();
     renderTree();
     renderMain();
   });
@@ -734,73 +720,37 @@ document.addEventListener("keydown", (e) => {
 });
 $("add-domaine").addEventListener("click", actionNouveauDomaine);
 $("export").addEventListener("click", exporter);
-// Le brouillon est mémorisé (reprise après F5), donc pas d'alerte « quitter la page ? ».
 window.addEventListener("pagehide", memoriserSession);
+// Les modifications non enregistrées ne sont pas conservées localement : on prévient avant de quitter.
+window.addEventListener("beforeunload", (e) => { if (modifie()) e.preventDefault(); });
+// Lien ou URL modifiée à la main (#<id>) : ouvre ce sujet.
+window.addEventListener("hashchange", async () => {
+  const id = idDansUrl();
+  if (id === state.courant) return;
+  if (!(await peutQuitter())) { memoriserSession(); return; }
+  state.courant = id && state.sujets.some((x) => x.id === id) ? id : null;
+  state.draft = null;
+  renderTree();
+  renderMain();
+});
 document.addEventListener("input", memoriserBientot);
 $("main").addEventListener("scroll", memoriserBientot, { passive: true });
 
-/**
- * Après une lecture en ligne : un brouillon basé sur une version périmée du sujet ne doit jamais masquer
- * (ni écraser à l'enregistrement) la version en ligne, modifiée entre-temps dans un autre navigateur.
- * - brouillon sans modification : remplacé par la version en ligne (en édition s'il était ouvert dans cette page) ;
- * - brouillon modifié restauré après F5 : mis de côté, l'utilisateur choisira (renvoyé) ;
- * - brouillon modifié dans cette page : gardé, le conflit sera signalé à l'enregistrement.
- */
-function reconcilierBrouillon() {
-  const restaure = brouillonRestaure;
-  brouillonRestaure = false;
-  const s = sujetCourant();
-  if (!state.draft || !s || s.updated_at === state.draft.updated_at) return null;
-  if (!modifie()) {
-    state.draft = null;
-    if (!restaure) commencerEdition();
-    return null;
-  }
-  if (!restaure) return null;
-  const perime = state.draft;
-  state.draft = null;
-  return perime;
-}
-
-/** Propose de reprendre un brouillon modifié d'avant le F5 alors que le sujet a changé ailleurs depuis. */
-async function proposerBrouillonPerime(perime) {
-  const reprendre = await confirmer({
-    titre: "Ce sujet a été modifié ailleurs",
-    message: "Ce navigateur avait un brouillon non enregistré, mais le sujet a été modifié depuis (autre navigateur ou appareil). La version en ligne est affichée. Reprendre le brouillon et l'enregistrer remplacerait la version en ligne.",
-    ok: "Reprendre mon brouillon",
-    annuler: "Garder la version en ligne",
-    danger: true,
-    focusAnnuler: true,
-  });
-  const s = sujetCourant();
-  if (!reprendre || !s || s.id !== perime.id || enEdition()) return;
-  state.original = JSON.stringify({ ...perime, updated_at: s.updated_at, etapes: normalizeEtapes(s.etapes), titre: s.titre });
-  state.draft = { ...perime, updated_at: s.updated_at };
-  renderMain();
-}
-
 async function charger({ silencieux = false } = {}) {
   if (!silencieux) message("");
-  let perime = null;
   try {
     const data = await loadAll();
-    if (data.fromCache && state.chargeEnLigne) {
-      // Une lecture distante a déjà réussi : on garde les données vivantes, seule l'erreur est signalée.
-      if (!silencieux) message("Impossible de recharger les données : base injoignable. Les données affichées sont conservées.");
-    } else {
-      Object.assign(state, { domaines: data.domaines, sujets: data.sujets, fromCache: data.fromCache, echecChargement: false });
-      if (!data.fromCache) state.chargeEnLigne = true;
-      if (state.courant && !sujetCourant()) { state.courant = null; state.draft = null; }
-      if (!data.fromCache) perime = reconcilierBrouillon();
-    }
+    Object.assign(state, { domaines: data.domaines, sujets: data.sujets, echecChargement: false });
+    const s = sujetCourant();
+    if (state.courant && !s) { state.courant = null; state.draft = null; }
+    // Brouillon sans modification sur une version dépassée : on repart de la version de la base.
+    if (state.draft && s && s.updated_at !== state.draft.updated_at && !modifie()) commencerEdition();
+    const dom = s && domaineDe(s);
+    if (dom) state.ouverts.add(dom.id); // sujet ouvert par un lien : son domaine est déplié
   } catch (e) {
+    // Rechargement raté : les notes déjà lues dans la base restent affichées.
     if (!state.domaines.length) state.echecChargement = true;
-    if (!silencieux) {
-      const pause = e.reseau && !state.domaines.length;
-      message(pause
-        ? "Impossible de joindre la base. Si le projet Supabase est en pause, réveille-le depuis supabase.com"
-        : e.message);
-    }
+    if (!silencieux) message(e.message);
   }
   state.pret = true;
   majHorsLigne();
@@ -812,7 +762,6 @@ async function charger({ silencieux = false } = {}) {
     // Après l'ajustement de hauteur des zones de texte (lui aussi en requestAnimationFrame).
     requestAnimationFrame(() => { $("main").scrollTop = y; });
   }
-  if (perime) proposerBrouillonPerime(perime);
 }
 
 /** Recharge les données quand on revient sur la page (onglet ou fenêtre), sauf modifications en cours. */
