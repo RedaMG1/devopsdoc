@@ -20,7 +20,7 @@ export const THEMES = [
   { id: "lavande", nom: "Lavande", fond: "#f5f3fb", accent: "#6d4aff" },
 ];
 
-const CLE = "carnet-theme";
+const CLE = "opsy-theme";
 
 export function themeCourant() {
   const id = localStorage.getItem(CLE);

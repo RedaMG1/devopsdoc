@@ -1,4 +1,4 @@
-// Logique pure du carnet (aucun import, aucun accès DOM).
+// Logique pure d'Opsy (aucun import, aucun accès DOM).
 
 const estObjet = (x) => x !== null && typeof x === "object" && !Array.isArray(x);
 const chaine = (x) => (typeof x === "string" ? x : "");
@@ -163,5 +163,5 @@ export function buildExport(domaines, sujets, now) {
 /** Nom de fichier d'export (date locale). */
 export function exportFilename(now) {
   const p = (n) => String(n).padStart(2, "0");
-  return `carnet-devops-${now.getFullYear()}-${p(now.getMonth() + 1)}-${p(now.getDate())}.json`;
+  return `opsy-${now.getFullYear()}-${p(now.getMonth() + 1)}-${p(now.getDate())}.json`;
 }

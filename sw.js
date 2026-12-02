@@ -1,5 +1,5 @@
-// Service worker du Carnet DevOps : coque applicative hors ligne.
-const CACHE = "carnet-v9";
+// Service worker d'Opsy : coque applicative hors ligne.
+const CACHE = "opsy-v10";
 const CDN = "https://cdn.jsdelivr.net/npm/";
 const V = "@2.120.0/+esm";
 const CDN_URLS = [
@@ -28,7 +28,7 @@ self.addEventListener("install", (event) => {
 
 self.addEventListener("activate", (event) => {
   event.waitUntil((async () => {
-    for (const k of await caches.keys()) if (k.startsWith("carnet-") && k !== CACHE) await caches.delete(k);
+    for (const k of await caches.keys()) if ((k.startsWith("carnet-") || k.startsWith("opsy-")) && k !== CACHE) await caches.delete(k);
     await self.clients.claim();
   })());
 });

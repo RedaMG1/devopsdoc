@@ -3,11 +3,19 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Carnet DevOps</title>
+  <title>Opsy</title>
   <meta name="theme-color" content="#0f1117">
   <script>
     // Applique le thème mémorisé avant l'affichage (évite un flash de couleurs).
-    try { var t = localStorage.getItem("carnet-theme"); if (t) document.documentElement.dataset.theme = t; } catch (e) {}
+    try {
+      // Reprend le thème et la position de l'ancien nom de l'appli (Carnet DevOps).
+      ["theme", "session"].forEach(function (k) {
+        var ancien = localStorage.getItem("carnet-" + k);
+        if (ancien !== null && localStorage.getItem("opsy-" + k) === null) localStorage.setItem("opsy-" + k, ancien);
+        localStorage.removeItem("carnet-" + k);
+      });
+      var t = localStorage.getItem("opsy-theme"); if (t) document.documentElement.dataset.theme = t;
+    } catch (e) {}
   </script>
   <link rel="manifest" href="./manifest.webmanifest">
   <link rel="icon" href="./icons/icon.svg" type="image/svg+xml">
@@ -19,8 +27,8 @@
     <div class="brand">
       <div class="brand-logo" aria-hidden="true">&gt;_</div>
       <div>
-        <div class="brand-name">Carnet DevOps</div>
-        <div class="brand-sub">Mes notes et commandes</div>
+        <div class="brand-name">Opsy</div>
+        <div class="brand-sub">Mes procédures DevOps</div>
       </div>
     </div>
     <label class="search">

@@ -1,7 +1,7 @@
 {
-  "name": "Carnet DevOps",
-  "short_name": "Carnet",
-  "description": "Carnet personnel de notes DevOps",
+  "name": "Opsy",
+  "short_name": "Opsy",
+  "description": "Opsy — mes procédures et commandes DevOps",
   "lang": "fr",
   "start_url": "./",
   "scope": "./",

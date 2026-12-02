@@ -1,4 +1,4 @@
--- Carnet DevOps — schéma initial
+-- Opsy (anciennement Carnet DevOps) — schéma initial
 -- Pas de connexion (choix de l'utilisateur) : le rôle anon a tous les droits.
 
 create table public.domaines (
