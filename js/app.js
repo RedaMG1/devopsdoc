@@ -2,17 +2,22 @@
 import {
   normalizeEtapes, cleanCommand, searchNotes, moveItem, buildExport, exportFilename,
   compterTaches, compterCommandes, basculerTache, grouperBlocs, changerStatut, trouverPartie, NIVEAUX_MAX, STATUTS,
+  cleEtape, cleTache, normalizeCoches, basculerCoche, progressionSuivi, normalizeIcone,
 } from "./model.js";
 import {
-  loadAll, createDomaine, renameDomaine, deleteDomaine, createSujet, saveSujet, deleteSujet, uploadImage, imageUrl,
+  loadAll, createDomaine, updateDomaine, deleteDomaine, createSujet, saveSujet, deleteSujet, uploadImage, imageUrl,
+  setIconeSujet, createSuivi, saveCoches, renameSuivi, deleteSuivi,
 } from "./store.js";
 import { h, icon } from "./dom.js";
-import { demanderTexte, confirmer } from "./dialog.js";
+import { demanderTexte, demanderNomIcone, confirmer } from "./dialog.js";
 import { THEMES, themeCourant, appliquerTheme } from "./theme.js";
 
 const state = {
   domaines: [],
   sujets: [],
+  suivis: [], // copies à cocher des sujets
+  vue: "doc", // "doc" | "suivis" (liste) | "suivi" (un suivi ouvert)
+  suivi: null, // id du suivi ouvert
   ouverts: new Set(), // ids des domaines dépliés
   courant: null, // id du sujet affiché
   draft: null, // { id, titre, etapes } en mode édition
@@ -81,36 +86,95 @@ const parPos = (a, b) => (a.position ?? 0) - (b.position ?? 0);
 const pluriel = (n, mot) => `${n} ${mot}${n > 1 ? "s" : ""}`;
 
 // ---------- Reprise après rafraîchissement ----------
-// Seul l'emplacement est mémorisé : le sujet ouvert (dans l'URL, #<id>), les domaines dépliés et le défilement.
-// Le contenu, lui, vient toujours de Supabase.
+// Seul l'emplacement est mémorisé : la page ouverte (dans l'URL), les domaines dépliés et le défilement
+// de chaque page (on reprend là où on en était). Le contenu, lui, vient toujours de Supabase.
+// URL : #<sujet> (documentation), #<sujet>/suivis (liste des suivis), #<sujet>/suivi/<suivi>.
 
 const CLE_SESSION = "ops-session";
-let scrollARestaurer = null; // position de défilement à remettre après le premier rendu complet
+const CLE_DEFILEMENT = "ops-defilement"; // { "<page>": position }
+const PAGES_MAX = 100;
 
-const idDansUrl = () => decodeURIComponent(location.hash.slice(1)) || null;
+/** Lit l'emplacement dans l'URL. */
+function lireHash() {
+  const [sujet, vue, suivi] = decodeURIComponent(location.hash.slice(1)).split("/");
+  if (!sujet) return { sujet: null, vue: "doc", suivi: null };
+  if (vue === "suivi" && suivi) return { sujet, vue: "suivi", suivi };
+  return { sujet, vue: vue === "suivis" ? "suivis" : "doc", suivi: null };
+}
 
-/** Mémorise où on en est (sujet dans l'URL, domaines dépliés, défilement). */
+/** Page affichée, telle qu'écrite dans l'URL (sans #). */
+function pageCourante() {
+  if (!state.courant) return "";
+  const id = encodeURIComponent(state.courant);
+  if (state.vue === "suivi" && state.suivi) return `${id}/suivi/${encodeURIComponent(state.suivi)}`;
+  return state.vue === "suivis" ? `${id}/suivis` : id;
+}
+
+function lireDefilements() {
+  try {
+    const d = JSON.parse(localStorage.getItem(CLE_DEFILEMENT) ?? "{}");
+    return d && typeof d === "object" && !Array.isArray(d) ? d : {};
+  } catch { return {}; }
+}
+
+let pageAffichee = null; // page dont le défilement est suivi (null tant que rien n'est affiché)
+
+/** Mémorise où on en est : page dans l'URL, domaines dépliés, défilement de la page affichée. */
 function memoriserSession() {
   if (!state.pret) return; // ne pas écraser l'emplacement mémorisé avant de l'avoir restauré
-  const hash = state.courant ? "#" + encodeURIComponent(state.courant) : "";
+  const page = pageCourante();
+  const hash = page ? "#" + page : "";
   if (location.hash !== hash) history.replaceState(null, "", location.pathname + location.search + hash);
   try {
-    localStorage.setItem(CLE_SESSION, JSON.stringify({
-      courant: state.courant,
-      ouverts: [...state.ouverts],
-      scroll: $("main").scrollTop,
-    }));
+    localStorage.setItem(CLE_SESSION, JSON.stringify({ courant: state.courant, ouverts: [...state.ouverts] }));
   } catch { /* stockage indisponible : pas de reprise */ }
+  if (pageAffichee !== null && !restaurationEnCours) enregistrerDefilement(pageAffichee, $("main").scrollTop);
+}
+
+/** Mémorise la position de défilement d'une page (les PAGES_MAX plus récentes sont gardées). */
+function enregistrerDefilement(page, y) {
+  try {
+    const d = lireDefilements();
+    delete d[page];
+    d[page] = Math.round(y);
+    const cles = Object.keys(d);
+    for (const k of cles.slice(0, Math.max(0, cles.length - PAGES_MAX))) delete d[k];
+    localStorage.setItem(CLE_DEFILEMENT, JSON.stringify(d));
+  } catch { /* stockage indisponible */ }
 }
 
 function restaurerSession() {
   let s = null;
   try { s = JSON.parse(localStorage.getItem(CLE_SESSION) ?? "null"); } catch { /* illisible */ }
   if (!s || typeof s !== "object") s = {};
-  const url = idDansUrl();
-  state.courant = url ?? (typeof s.courant === "string" ? s.courant : null);
+  const url = lireHash();
+  state.courant = url.sujet ?? (typeof s.courant === "string" ? s.courant : null);
+  if (url.sujet) Object.assign(state, { vue: url.vue, suivi: url.suivi });
   state.ouverts = new Set(Array.isArray(s.ouverts) ? s.ouverts.filter((x) => typeof x === "string") : []);
-  if (state.courant === s.courant && typeof s.scroll === "number" && s.scroll > 0) scrollARestaurer = s.scroll;
+}
+
+// Remet le défilement mémorisé d'une page. Les images au-dessus peuvent finir de charger après :
+// on réajuste à chaque image chargée pendant quelques secondes, tant qu'on n'a pas défilé soi-même.
+let restaurationEnCours = false;
+let finRestauration = 0;
+function restaurerDefilement(page) {
+  const y = lireDefilements()[page] ?? 0;
+  const main = $("main");
+  clearTimeout(finRestauration);
+  restaurationEnCours = y > 0;
+  const appliquer = () => { if (restaurationEnCours) main.scrollTop = y; };
+  main.scrollTop = y;
+  if (!y) return;
+  requestAnimationFrame(appliquer);
+  for (const img of $("content").querySelectorAll("img")) {
+    img.loading = "eager"; // charge les images pour que la hauteur de la page soit la bonne
+    if (!img.complete) img.addEventListener("load", appliquer, { once: true });
+  }
+  finRestauration = setTimeout(() => { restaurationEnCours = false; }, 4000);
+}
+// Défilement par l'utilisateur : on arrête de réajuster.
+for (const ev of ["wheel", "touchstart", "keydown", "mousedown"]) {
+  addEventListener(ev, () => { if (restaurationEnCours) { restaurationEnCours = false; memoriserBientot(); } }, { passive: true });
 }
 
 let minuteurSession = 0;
@@ -169,11 +233,11 @@ function renderTree() {
             renderTree();
             memoriserSession();
           },
-        }, h("span", { class: "chev" }, icon("chevron", 14)), h("span", { class: "folder" }, icon("folder", 15)),
+        }, h("span", { class: "chev" }, icon("chevron", 14)), iconeOu(d.icone, "folder", 15, "folder"),
         h("span", { class: "domaine-nom", textContent: d.nom }), h("span", { class: "count", textContent: sujets.length })),
         h("div", { class: "row-actions" },
           bouton({ ico: "plus", onclick: () => actionNouveauSujet(d), title: "Ajouter un sujet", edit: true }),
-          bouton({ ico: "pencil", onclick: () => actionRenommerDomaine(d), title: "Renommer le domaine", edit: true }),
+          bouton({ ico: "pencil", onclick: () => actionModifierDomaine(d), title: "Modifier le domaine (nom, icône)", edit: true }),
           bouton({ ico: "trash", onclick: () => actionSupprimerDomaine(d), title: "Supprimer le domaine", cls: "danger", edit: true })),
       ),
     );
@@ -181,20 +245,22 @@ function renderTree() {
     const liste = h("div", { class: "sujets" });
     if (!sujets.length) liste.append(h("div", { class: "empty", textContent: "Aucun sujet." }));
     for (const s of sujets) {
+      const enCours = suivisDe(s.id).filter((x) => !termine(s, x)).length;
+      const badge = enCours ? h("span", { class: "suivi-badge", title: `${pluriel(enCours, "suivi")} en cours`, textContent: enCours }) : null;
       liste.append(h("button", {
         type: "button", class: "sujet-link" + (s.id === state.courant ? " active" : ""),
         title: s.titre, onclick: () => ouvrirSujet(s.id),
-      }, icon("file", 14), h("span", { textContent: s.titre })));
+      }, iconeOu(s.icone, "file", 14), h("span", { class: "sujet-titre", textContent: s.titre }), badge));
     }
     tree.append(liste);
   }
 }
 
 async function actionNouveauDomaine() {
-  const nom = await demanderTexte({ titre: "Nouveau domaine", label: "Nom (ex. Kubernetes, Docker, Terraform)", ok: "Créer", placeholder: "Kubernetes" });
-  if (!nom) return;
+  const r = await demanderNomIcone({ titre: "Nouveau domaine", label: "Nom (ex. Kubernetes, Docker, Terraform)", ok: "Créer", placeholder: "Kubernetes" });
+  if (!r) return;
   await run(async () => {
-    const d = await createDomaine(nom, nextPosition(state.domaines));
+    const d = await createDomaine(r.nom, nextPosition(state.domaines), normalizeIcone(r.icone));
     state.domaines.push(d);
     state.ouverts.add(d.id);
     majHorsLigne();
@@ -203,12 +269,14 @@ async function actionNouveauDomaine() {
   });
 }
 
-async function actionRenommerDomaine(d) {
-  const nom = await demanderTexte({ titre: "Renommer le domaine", valeur: d.nom, ok: "Renommer" });
-  if (!nom || nom === d.nom) return;
+async function actionModifierDomaine(d) {
+  const r = await demanderNomIcone({ titre: "Modifier le domaine", valeur: d.nom, icone: d.icone, ok: "Enregistrer" });
+  const icone = normalizeIcone(r?.icone);
+  if (!r || (r.nom === d.nom && icone === normalizeIcone(d.icone))) return;
   await run(async () => {
-    await renameDomaine(d.id, nom);
-    d.nom = nom;
+    await updateDomaine(d.id, { nom: r.nom, icone });
+    const cur = state.domaines.find((x) => x.id === d.id); // les données ont pu être rechargées entre-temps
+    if (cur) Object.assign(cur, { nom: r.nom, icone });
     majHorsLigne();
     renderTree();
     renderMain();
@@ -228,7 +296,9 @@ async function actionSupprimerDomaine(d) {
   await run(async () => {
     await deleteDomaine(d.id);
     state.domaines = state.domaines.filter((x) => x.id !== d.id);
-    state.sujets = state.sujets.filter((s) => s.domaine_id !== d.id);
+    const retires = new Set(state.sujets.filter((s) => s.domaine_id === d.id).map((s) => s.id));
+    state.sujets = state.sujets.filter((s) => !retires.has(s.id));
+    state.suivis = state.suivis.filter((x) => !retires.has(x.sujet_id));
     if (contientCourant) { state.courant = null; state.draft = null; }
     majHorsLigne();
     renderTree();
@@ -238,15 +308,16 @@ async function actionSupprimerDomaine(d) {
 
 async function actionNouveauSujet(d) {
   if (!(await peutQuitter())) return;
-  const titre = await demanderTexte({ titre: "Nouveau sujet", label: `Dans « ${d.nom} »`, ok: "Créer", placeholder: "Installation d'un environnement de base" });
-  if (!titre) return;
+  const r = await demanderNomIcone({ titre: "Nouveau sujet", label: `Dans « ${d.nom} »`, ok: "Créer", placeholder: "Installation d'un environnement de base" });
+  if (!r) return;
   await run(async () => {
     const pos = nextPosition(state.sujets.filter((s) => s.domaine_id === d.id));
-    const s = await createSujet(d.id, titre, pos);
+    const s = await createSujet(d.id, r.nom, pos, normalizeIcone(r.icone));
     state.sujets.push(s);
     majHorsLigne();
     state.ouverts.add(d.id);
     state.courant = s.id;
+    Object.assign(state, { vue: "doc", suivi: null });
     commencerEdition();
     renderTree();
     renderMain();
@@ -261,16 +332,23 @@ async function ouvrirSujet(id) {
   const s = state.sujets.find((x) => x.id === id);
   if (!s) return;
   state.courant = id;
+  Object.assign(state, { vue: "doc", suivi: null });
   state.draft = null;
   state.ouverts.add(s.domaine_id);
   message("");
   renderTree();
   renderMain();
-  $("main").scrollTop = 0;
+}
+
+/** Emoji si une icône est choisie, sinon l'icône SVG par défaut. */
+function iconeOu(emoji, defaut, taille, cls = "") {
+  const e = normalizeIcone(emoji);
+  return e ? h("span", { class: `emoji ${cls}`, textContent: e }) : h("span", { class: cls }, icon(defaut, taille));
 }
 
 function crumb(sujet) {
-  return h("div", { class: "crumb" }, icon("folder", 14), h("span", { textContent: domaineDe(sujet)?.nom ?? "" }));
+  const d = domaineDe(sujet);
+  return h("div", { class: "crumb" }, iconeOu(d?.icone, "folder", 14), h("span", { textContent: d?.nom ?? "" }));
 }
 
 const texteTaches = ({ faites, total }) => `${faites}/${total} tâches faites`;
@@ -377,13 +455,21 @@ function boutonPleinEcran() {
   });
 }
 
-function renderTaches(bloc, chemin) {
-  const compteur = h("span", { class: "taches-count", textContent: `${bloc.items.filter((t) => t.fait).length}/${bloc.items.length}` });
+/** Checklist. Dans un suivi, les cases sont celles du suivi (la documentation n'est pas touchée). */
+function renderTaches(bloc, chemin, suivi = null) {
+  const coches = suivi ? normalizeCoches(suivi.coches) : null;
+  const estFait = (t, item) => (suivi ? coches[cleTache(chemin.chemin, chemin.bloc, item)] === true : t.fait);
+  const compteur = h("span", { class: "taches-count", textContent: `${bloc.items.filter(estFait).length}/${bloc.items.length}` });
   const liste = h("ul", { class: "taches" });
   bloc.items.forEach((t, item) => {
-    const li = h("li", { class: t.fait ? "fait" : "" });
-    const cb = h("input", { type: "checkbox", checked: t.fait, disabled: lectureSeule() || enEdition() });
-    cb.addEventListener("change", () => basculer({ ...chemin, item }, li, compteur));
+    const fait = estFait(t, item);
+    const li = h("li", { class: fait ? "fait" : "" });
+    const cb = h("input", { type: "checkbox", checked: fait, disabled: lectureSeule() || enEdition() });
+    if (suivi) {
+      const cle = cleTache(chemin.chemin, chemin.bloc, item);
+      cb.dataset.cle = `suivi-${cle}`;
+      cb.addEventListener("change", () => basculerSuivi(suivi, cle));
+    } else cb.addEventListener("change", () => basculer({ ...chemin, item }, li, compteur));
     li.append(h("label", {}, cb, h("span", { textContent: t.texte || "(tâche sans texte)" })));
     liste.append(li);
   });
@@ -392,8 +478,8 @@ function renderTaches(bloc, chemin) {
     bloc.items.length ? liste : h("div", { class: "empty", textContent: "Checklist vide." }));
 }
 
-function renderBloc(bloc, chemin) {
-  if (bloc.type === "taches") return renderTaches(bloc, chemin);
+function renderBloc(bloc, chemin, suivi = null) {
+  if (bloc.type === "taches") return renderTaches(bloc, chemin, suivi);
   if (bloc.type === "commande") {
     const libelle = h("span", { textContent: "Copier" });
     const copier = h("button", { type: "button", class: "copy", title: "Copier la commande" }, icon("copy", 14), libelle);
@@ -443,28 +529,52 @@ function dateFr(iso) {
     ? d.toLocaleDateString("fr-FR", { day: "numeric", month: "long", year: "numeric" }) : "";
 }
 
-function renderLecture(sujet) {
-  const enCours = enEdition(); // édition d'une seule étape : le reste s'affiche en lecture, depuis le brouillon
-  const etapes = enCours ? state.draft.etapes : normalizeEtapes(sujet.etapes);
+/** En-tête d'un sujet : chemin, icône, titre, outils, résumé, onglets Documentation / Suivis. */
+function enTeteSujet(sujet, etapes) {
+  const enCours = enEdition();
+  const doc = state.vue === "doc";
   const nbCmd = compterCommandes(etapes);
   const taches = compterTaches(etapes);
   const modifieLe = dateFr(sujet.updated_at);
   const sep = () => h("span", { textContent: "·" });
-  const root = h("div", {},
-    h("header", { class: "page-head" },
-      crumb(sujet),
-      h("div", { class: "head-row" },
-        h("h1", { textContent: sujet.titre }),
-        h("div", { class: "toolbar" },
-          boutonPleinEcran(),
-          enCours ? null : bouton({ ico: "pencil", label: "Modifier", title: "Modifier tout le sujet", onclick: () => editer(), edit: true }))),
-      h("div", { class: "meta" },
-        h("span", { textContent: pluriel(etapes.length, "étape") }), sep(),
-        h("span", { textContent: pluriel(nbCmd, "commande") }),
-        taches.total ? sep() : null,
-        taches.total ? h("span", { class: "meta-taches", textContent: texteTaches(taches) }) : null,
-        modifieLe ? sep() : null,
-        modifieLe ? h("span", { textContent: `modifié le ${modifieLe}` }) : null)));
+  const icone = normalizeIcone(sujet.icone);
+  const boutonIcone = h("button", {
+    type: "button", class: `icone-sujet${icone ? "" : " vide"}`, disabled: enCours || lectureSeule(),
+    title: icone ? "Changer l'icône" : "Ajouter une icône", onclick: () => actionIconeSujet(sujet),
+  }, icone ?? icon("plus", 16));
+  boutonIcone.setAttribute("aria-label", boutonIcone.title);
+  const nbSuivis = suivisDe(sujet.id).length;
+  const onglet = (vue, ico, label) => {
+    const actif = vue === "doc" ? doc : !doc;
+    const b = bouton({ ico, label, cls: `onglet${actif ? " actif" : ""}`, onclick: () => changerVue(vue) });
+    b.setAttribute("aria-current", String(actif));
+    return b;
+  };
+  return h("header", { class: "page-head" },
+    crumb(sujet),
+    h("div", { class: "head-row" },
+      h("div", { class: "titre-sujet" }, boutonIcone, h("h1", { textContent: sujet.titre })),
+      h("div", { class: "toolbar" },
+        boutonPleinEcran(),
+        enCours || !doc ? null : bouton({ ico: "pencil", label: "Modifier", title: "Modifier tout le sujet", onclick: () => editer(), edit: true }))),
+    h("div", { class: "meta" },
+      h("span", { textContent: pluriel(etapes.length, "étape") }), sep(),
+      h("span", { textContent: pluriel(nbCmd, "commande") }),
+      taches.total && doc ? sep() : null,
+      taches.total && doc ? h("span", { class: "meta-taches", textContent: texteTaches(taches) }) : null,
+      modifieLe ? sep() : null,
+      modifieLe ? h("span", { textContent: `modifié le ${modifieLe}` }) : null),
+    enCours ? null : h("nav", { class: "onglets" },
+      onglet("doc", "file", "Documentation"),
+      onglet("suivis", "check", nbSuivis ? `Suivis (${nbSuivis})` : "Suivis")));
+}
+
+function renderLecture(sujet) {
+  const enCours = enEdition(); // édition d'une seule étape : le reste s'affiche en lecture, depuis le brouillon
+  const etapes = enCours ? state.draft.etapes : normalizeEtapes(sujet.etapes);
+  const root = h("div", {}, enTeteSujet(sujet, etapes));
+  if (!enCours && state.vue === "suivis") { root.append(renderSuivis(sujet, etapes)); return root; }
+  if (!enCours && state.vue === "suivi") { root.append(renderSuivi(sujet, etapes)); return root; }
   if (!etapes.length) {
     root.append(h("div", { class: "vide" },
       h("p", { textContent: "Ce sujet est vide." }),
@@ -510,6 +620,200 @@ function etapeLecture(etape, chemin) {
     corps.append(ol);
   }
   return corps;
+}
+
+// ---------- Suivis : une copie à cocher du sujet ----------
+
+const suivisDe = (sujetId) => state.suivis.filter((x) => x.sujet_id === sujetId);
+const suiviCourant = () => state.suivis.find((x) => x.id === state.suivi && x.sujet_id === state.courant);
+const progression = (sujet, suivi) => progressionSuivi(normalizeEtapes(sujet.etapes), normalizeCoches(suivi.coches));
+const termine = (sujet, suivi) => { const p = progression(sujet, suivi); return p.total > 0 && p.faites === p.total; };
+
+function changerVue(vue, suivi = null) {
+  if (enEdition()) return;
+  Object.assign(state, { vue, suivi });
+  message("");
+  renderTree();
+  renderMain();
+}
+
+function barreProgression({ faites, total }) {
+  const pct = total ? Math.round((faites / total) * 100) : 0;
+  const barre = h("div", { class: `progression${total && faites === total ? " complete" : ""}` }, h("div", { class: "progression-remplie" }));
+  barre.firstChild.style.width = `${pct}%`;
+  barre.setAttribute("role", "progressbar");
+  barre.setAttribute("aria-valuenow", String(pct));
+  barre.setAttribute("aria-valuemin", "0");
+  barre.setAttribute("aria-valuemax", "100");
+  return barre;
+}
+
+const texteProgression = ({ faites, total }) => `${faites}/${total} étape${total > 1 ? "s" : ""} validée${faites > 1 ? "s" : ""}`;
+
+function renderSuivis(sujet, etapes) {
+  const liste = [...suivisDe(sujet.id)].reverse(); // le plus récent en premier
+  const root = h("section", { class: "suivis" },
+    h("div", { class: "suivis-head" },
+      h("p", { class: "suivis-intro", textContent: "Un suivi est une copie à cocher de ce sujet : chaque étape devient une case à valider pendant que tu suis la doc. La documentation, elle, ne change pas." }),
+      bouton({ ico: "plus", label: "Nouveau suivi", cls: "primary", onclick: () => actionNouveauSuivi(sujet), edit: true })));
+  if (!etapes.length) root.append(h("div", { class: "empty", textContent: "Ce sujet n'a pas encore d'étape à suivre." }));
+  else if (!liste.length) root.append(h("div", { class: "vide" }, h("p", { textContent: "Aucun suivi pour ce sujet." })));
+  for (const x of liste) {
+    const p = progression(sujet, x);
+    const cree = dateFr(x.created_at);
+    root.append(h("div", { class: `suivi-carte${termine(sujet, x) ? " termine" : ""}` },
+      h("button", { type: "button", class: "suivi-ouvrir", onclick: () => changerVue("suivi", x.id) },
+        h("div", { class: "suivi-nom" }, icon(termine(sujet, x) ? "check" : "list", 15), h("strong", { textContent: x.nom })),
+        barreProgression(p),
+        h("div", { class: "suivi-info", textContent: `${texteProgression(p)}${cree ? ` · créé le ${cree}` : ""}` })),
+      h("div", { class: "suivi-actions" },
+        bouton({ ico: "pencil", title: "Renommer le suivi", cls: "ghost", onclick: () => actionRenommerSuivi(x), edit: true }),
+        bouton({ ico: "trash", title: "Supprimer le suivi", cls: "danger", onclick: () => actionSupprimerSuivi(x), edit: true }))));
+  }
+  return root;
+}
+
+function renderSuivi(sujet, etapes) {
+  const x = suiviCourant();
+  if (!x) return h("div", { class: "empty", textContent: "Ce suivi n'existe plus." });
+  const p = progressionSuivi(etapes, normalizeCoches(x.coches));
+  const root = h("section", { class: "suivi" },
+    h("div", { class: "suivi-barre" },
+      bouton({ ico: "chevron", label: "Tous les suivis", cls: "ghost sm retour", onclick: () => changerVue("suivis") }),
+      h("div", { class: "suivi-titre" }, h("strong", { textContent: x.nom }),
+        h("span", { class: "suivi-info", textContent: texteProgression(p) })),
+      bouton({ ico: "pencil", title: "Renommer le suivi", cls: "ghost", onclick: () => actionRenommerSuivi(x), edit: true }),
+      bouton({ ico: "trash", title: "Supprimer le suivi", cls: "danger", onclick: () => actionSupprimerSuivi(x), edit: true })),
+    barreProgression(p));
+  if (!etapes.length) { root.append(h("div", { class: "empty", textContent: "Ce sujet n'a pas encore d'étape." })); return root; }
+  const liste = h("ol", { class: "etapes etapes-suivi" });
+  etapes.forEach((e, i) => {
+    const fait = normalizeCoches(x.coches)[cleEtape([i])] === true;
+    liste.append(h("li", { class: `etape${fait ? " validee" : ""}` }, h("div", { class: "num", textContent: i + 1 }), etapeSuivi(e, [i], x)));
+  });
+  root.append(liste);
+  if (p.total && p.faites === p.total) root.append(h("div", { class: "suivi-fini" }, icon("check", 16), "Toutes les étapes sont validées."));
+  return root;
+}
+
+/** Étape d'un suivi : une case à cocher devant le titre, contenu de la doc en lecture seule. */
+function etapeSuivi(etape, chemin, suivi) {
+  const racine = chemin.length === 1;
+  const numero = numeroDe(chemin);
+  const cle = cleEtape(chemin);
+  const fait = normalizeCoches(suivi.coches)[cle] === true;
+  const cb = h("input", { type: "checkbox", checked: fait, disabled: lectureSeule() });
+  cb.dataset.cle = `suivi-${cle}`;
+  cb.setAttribute("aria-label", `Valider ${racine ? "l'étape" : "la sous-étape"} ${numero}`);
+  cb.addEventListener("change", () => basculerSuivi(suivi, cle));
+  const corps = h("div", { class: `${racine ? "etape-body" : "sous-body"}${fait ? " validee" : ""}` },
+    h("label", { class: "titre-row suivi-case" }, cb,
+      h(racine ? "h3" : "h4", { textContent: etape.titre || (racine ? `Étape ${numero}` : `Sous-étape ${numero}`) })),
+    ...grouperBlocs(etape.blocs).flatMap((g) => {
+      const rendus = g.blocs.map(({ bloc, index }) => renderBloc(bloc, { chemin, bloc: index }, suivi));
+      return g.facultatif ? [renderAstuce(rendus)] : rendus;
+    }));
+  if (etape.sousEtapes.length) {
+    const ol = h("ol", { class: "sous-etapes" });
+    etape.sousEtapes.forEach((se, k) => {
+      const c = [...chemin, k];
+      ol.append(h("li", { class: "sous-etape" }, h("div", { class: "sous-num", textContent: numeroDe(c) }), etapeSuivi(se, c, suivi)));
+    });
+    corps.append(ol);
+  }
+  return corps;
+}
+
+// Les cases d'un suivi s'enregistrent tout de suite, en file (la dernière écriture gagne).
+let fileSuivis = Promise.resolve();
+const cochesConfirmees = new Map(); // id du suivi → coches enregistrées
+const cochesLocales = new Map(); // id du suivi → coches pas encore confirmées par la base (gardées si on recharge)
+
+function basculerSuivi(suivi, cle) {
+  const id = suivi.id;
+  const actuel = state.suivis.find((x) => x.id === id); // les données ont pu être rechargées depuis l'affichage
+  if (lectureSeule() || !actuel) return;
+  if (!cochesConfirmees.has(id)) cochesConfirmees.set(id, normalizeCoches(actuel.coches));
+  actuel.coches = basculerCoche(normalizeCoches(actuel.coches), cle);
+  cochesLocales.set(id, actuel.coches);
+  focusApres = `suivi-${cle}`;
+  renderTree();
+  renderMain();
+  fileSuivis = fileSuivis.then(async () => {
+    const cur = state.suivis.find((x) => x.id === id);
+    if (!cur) return;
+    try {
+      const envoyees = cur.coches;
+      const saved = await saveCoches(id, envoyees);
+      cochesConfirmees.set(id, normalizeCoches(saved.coches));
+      if (cochesLocales.get(id) === envoyees) cochesLocales.delete(id); // rien de plus récent en attente
+      const apres = state.suivis.find((x) => x.id === id);
+      if (apres) apres.updated_at = saved.updated_at;
+    } catch (e) {
+      cochesLocales.delete(id);
+      const apres = state.suivis.find((x) => x.id === id);
+      if (apres) apres.coches = cochesConfirmees.get(id) ?? apres.coches;
+      message(`Case non enregistrée : ${e.message || "erreur inconnue."}`);
+      renderTree();
+      renderMain();
+    }
+  });
+}
+
+async function actionNouveauSuivi(sujet) {
+  const nom = await demanderTexte({
+    titre: "Nouveau suivi", label: `Copie à cocher de « ${sujet.titre} »`, ok: "Créer",
+    valeur: `${sujet.titre} — ${new Date().toLocaleDateString("fr-FR")}`,
+  });
+  if (!nom) return;
+  await run(async () => {
+    const x = await createSuivi(sujet.id, nom);
+    state.suivis.push(x);
+    Object.assign(state, { vue: "suivi", suivi: x.id });
+    renderTree();
+    renderMain();
+  });
+}
+
+async function actionRenommerSuivi(x) {
+  const nom = await demanderTexte({ titre: "Renommer le suivi", valeur: x.nom, ok: "Renommer" });
+  if (!nom || nom === x.nom) return;
+  await run(async () => {
+    await renameSuivi(x.id, nom);
+    const cur = state.suivis.find((y) => y.id === x.id);
+    if (cur) cur.nom = nom;
+    renderMain();
+  });
+}
+
+async function actionSupprimerSuivi(x) {
+  const ok = await confirmer({ titre: `Supprimer « ${x.nom} » ?`, message: "Les cases cochées de ce suivi seront perdues. La documentation du sujet n'est pas touchée.", ok: "Supprimer", danger: true });
+  if (!ok) return;
+  await run(async () => {
+    await fileSuivis;
+    await deleteSuivi(x.id);
+    state.suivis = state.suivis.filter((y) => y.id !== x.id);
+    if (state.suivi === x.id) Object.assign(state, { vue: "suivis", suivi: null });
+    renderTree();
+    renderMain();
+  });
+}
+
+/** Change l'icône du sujet (enregistrée tout de suite). */
+async function actionIconeSujet(sujet) {
+  if (enEdition()) return;
+  const r = await demanderNomIcone({ titre: "Icône du sujet", label: sujet.titre, icone: sujet.icone, ok: "Enregistrer", nom: false });
+  const icone = normalizeIcone(r?.icone);
+  if (!r || icone === normalizeIcone(sujet.icone)) return;
+  await run(async () => {
+    await fileTaches; // les cases en cours d'enregistrement d'abord (même updated_at)
+    const saved = await setIconeSujet(sujet.id, icone);
+    const cur = state.sujets.find((x) => x.id === sujet.id); // les données ont pu être rechargées entre-temps
+    if (cur) Object.assign(cur, { icone: saved.icone, updated_at: saved.updated_at });
+    etapesConfirmees.delete(sujet.id);
+    renderTree();
+    renderMain();
+  });
 }
 
 /** Ajoute une étape (passe en édition si besoin) et place le curseur dans son titre. */
@@ -572,6 +876,7 @@ function commencerEdition() {
 async function editer(chemin = null) {
   await fileTaches;
   if (!sujetCourant() || enEdition()) return;
+  Object.assign(state, { vue: "doc", suivi: null });
   commencerEdition();
   state.focusChemin = chemin;
   if (chemin) focusApres = cleDe(chemin);
@@ -837,6 +1142,7 @@ async function actionSupprimerSujet() {
   await run(async () => {
     await deleteSujet(s.id);
     state.sujets = state.sujets.filter((x) => x.id !== s.id);
+    state.suivis = state.suivis.filter((x) => x.sujet_id !== s.id);
     state.courant = null;
     state.draft = null;
     majHorsLigne();
@@ -846,6 +1152,7 @@ async function actionSupprimerSujet() {
 }
 
 function renderMain() {
+  const yAvant = $("main").scrollTop; // position de la page affichée, avant de remplacer son contenu
   const zone = $("content");
   const s = sujetCourant();
   zone.replaceChildren();
@@ -856,8 +1163,16 @@ function renderMain() {
     zone.append(enEdition() && !cheminEdite() ? renderEdition() : renderLecture(s));
   }
   if (focusApres) {
-    zone.querySelector(`[data-cle="${focusApres}"]`)?.focus();
+    // Case d'un suivi : pas de saut de défilement ; champ d'édition : on l'amène à l'écran.
+    zone.querySelector(`[data-cle="${focusApres}"]`)?.focus({ preventScroll: focusApres.startsWith("suivi-") });
     focusApres = null;
+  }
+  // Nouvelle page affichée (données chargées) : on reprend son défilement mémorisé.
+  const page = pageCourante();
+  if (state.pret && page !== pageAffichee) {
+    if (pageAffichee !== null && !restaurationEnCours) enregistrerDefilement(pageAffichee, yAvant);
+    pageAffichee = page;
+    restaurerDefilement(page);
   }
   memoriserSession();
 }
@@ -885,7 +1200,7 @@ function renderThemes() {
 function exporter() {
   if (state.echecChargement) return;
   const now = new Date();
-  const json = JSON.stringify(buildExport(state.domaines, state.sujets, now), null, 2);
+  const json = JSON.stringify(buildExport(state.domaines, state.sujets, now, state.suivis), null, 2);
   const url = URL.createObjectURL(new Blob([json], { type: "application/json" }));
   const a = h("a", { href: url, download: exportFilename(now) });
   document.body.append(a);
@@ -935,12 +1250,15 @@ document.addEventListener("paste", (e) => {
 window.addEventListener("beforeunload", (e) => { if (modifie()) e.preventDefault(); });
 // Lien ou URL modifiée à la main (#<id>) : ouvre ce sujet.
 window.addEventListener("hashchange", async () => {
-  const id = idDansUrl();
-  if (id === state.courant) return;
+  const cible = lireHash();
+  if (location.hash.slice(1) === pageCourante()) return;
   if (!(await peutQuitter())) { memoriserSession(); return; }
-  // Sujet pas encore chargé (créé ailleurs depuis) : on relit la base avant d'abandonner.
-  if (id && !state.sujets.some((x) => x.id === id)) await charger({ silencieux: true });
-  state.courant = id && state.sujets.some((x) => x.id === id) ? id : null;
+  // Sujet ou suivi pas encore chargé (créé ailleurs depuis) : on relit la base avant d'abandonner.
+  const connu = () => cible.sujet && state.sujets.some((x) => x.id === cible.sujet)
+    && (cible.vue !== "suivi" || state.suivis.some((x) => x.id === cible.suivi));
+  if (cible.sujet && !connu()) await charger({ silencieux: true });
+  if (connu()) Object.assign(state, { courant: cible.sujet, vue: cible.vue, suivi: cible.suivi });
+  else Object.assign(state, { courant: null, vue: "doc", suivi: null });
   state.draft = null;
   renderTree();
   renderMain();
@@ -952,9 +1270,12 @@ async function charger({ silencieux = false } = {}) {
   if (!silencieux) message("");
   try {
     const data = await loadAll();
-    Object.assign(state, { domaines: data.domaines, sujets: data.sujets, echecChargement: false });
+    Object.assign(state, { domaines: data.domaines, sujets: data.sujets, suivis: data.suivis, echecChargement: false });
+    // Cases cochées pas encore enregistrées : elles restent affichées (l'enregistrement en cours les enverra).
+    for (const x of state.suivis) if (cochesLocales.has(x.id)) x.coches = cochesLocales.get(x.id);
     const s = sujetCourant();
     if (state.courant && !s) { state.courant = null; state.draft = null; }
+    if (state.vue === "suivi" && !suiviCourant()) Object.assign(state, { vue: state.courant ? "suivis" : "doc", suivi: null });
     // Brouillon sans modification sur une version dépassée : on repart de la version de la base.
     if (state.draft && s && s.updated_at !== state.draft.updated_at && !modifie()) commencerEdition();
     const dom = s && domaineDe(s);
@@ -968,18 +1289,13 @@ async function charger({ silencieux = false } = {}) {
   majHorsLigne();
   renderTree();
   renderMain();
-  if (scrollARestaurer !== null) {
-    const y = scrollARestaurer;
-    scrollARestaurer = null;
-    // Après l'ajustement de hauteur des zones de texte (lui aussi en requestAnimationFrame).
-    requestAnimationFrame(() => { $("main").scrollTop = y; });
-  }
 }
 
 /** Recharge les données quand on revient sur la page (onglet ou fenêtre), sauf modifications en cours. */
 let dernierRetour = 0;
 function rechargerAuRetour() {
   if (!state.pret || !navigator.onLine || modifie() || Date.now() - dernierRetour < 3000) return;
+  if (document.activeElement?.closest?.("dialog")) return; // fenêtre ouverte : on ne redessine pas dessous
   dernierRetour = Date.now();
   charger({ silencieux: true });
 }

@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   normalizeEtapes, cleanCommand, normalizeText, searchNotes,
-  moveItem, buildExport, exportFilename, texteBloc, trouverPartie, NIVEAUX_MAX, compterTaches, compterCommandes, basculerTache, changerStatut, STATUTS, grouperBlocs,
+  moveItem, buildExport, exportFilename, texteBloc, trouverPartie, NIVEAUX_MAX, compterTaches, compterCommandes, basculerTache, changerStatut, STATUTS, grouperBlocs, cleEtape, cleTache, normalizeCoches, basculerCoche, progressionSuivi, normalizeIcone,
 } from "../js/model.js";
 
 test("normalizeEtapes : entrées invalides", () => {
@@ -204,4 +204,50 @@ test("grouperBlocs : les blocs facultatifs qui se suivent forment une seule astu
   assert.deepEqual(g.map((x) => [x.facultatif, x.blocs.map((y) => y.index)]), [[false, [0]], [true, [1, 2]], [false, [3]], [true, [4]]]);
   assert.equal(g[1].blocs[1].bloc.contenu, "c");
   assert.deepEqual(grouperBlocs([]), []);
+});
+
+test("suivis : clés d'étape et de tâche", () => {
+  assert.equal(cleEtape([0]), "0");
+  assert.equal(cleEtape([2, 0, 1]), "2.0.1");
+  assert.equal(cleTache([0, 1], 2, 3), "0.1:2:3");
+});
+
+test("suivis : normalizeCoches ne garde que les valeurs true", () => {
+  assert.deepEqual(normalizeCoches({ "0": true, "1": false, "0.1": "oui", "2:0:1": true }), { "0": true, "2:0:1": true });
+  assert.deepEqual(normalizeCoches(null), {});
+  assert.deepEqual(normalizeCoches([true]), {});
+});
+
+test("suivis : basculerCoche renvoie une copie, décocher retire la clé", () => {
+  const a = basculerCoche({}, "0.1");
+  assert.deepEqual(a, { "0.1": true });
+  const b = basculerCoche(a, "0.1");
+  assert.deepEqual(b, {});
+  assert.deepEqual(a, { "0.1": true });
+});
+
+test("suivis : progression sur toutes les étapes et sous-étapes", () => {
+  const e = normalizeEtapes([{ titre: "A", sousEtapes: [{ titre: "A1" }, { titre: "A2", sousEtapes: [{ titre: "A2a" }] }] }, { titre: "B" }]);
+  assert.deepEqual(progressionSuivi(e, {}), { faites: 0, total: 5 });
+  assert.deepEqual(progressionSuivi(e, { "0": true, "0.1.0": true, "1": true, "9": true, "0:0:0": true }), { faites: 3, total: 5 });
+  assert.deepEqual(progressionSuivi([], { "0": true }), { faites: 0, total: 0 });
+});
+
+test("normalizeIcone : emoji court, sinon null", () => {
+  assert.equal(normalizeIcone(" 🐳 "), "🐳");
+  assert.equal(normalizeIcone(""), null);
+  assert.equal(normalizeIcone(null), null);
+  assert.equal(normalizeIcone("x".repeat(40)), null);
+});
+
+test("buildExport : icônes et suivis", () => {
+  const d = [{ id: "d1", nom: "K8s", position: 0, icone: "☸️" }];
+  const s = [{ id: "s1", domaine_id: "d1", titre: "T", position: 0, icone: "🐳", etapes: [] }];
+  const out = buildExport(d, s, new Date(2026, 11, 3), [{ id: "x", sujet_id: "s1", nom: "PC 1", coches: { "0": true }, created_at: "2026-12-03T10:00:00Z" }]);
+  assert.equal(out.domaines[0].icone, "☸️");
+  assert.equal(out.domaines[0].sujets[0].icone, "🐳");
+  assert.deepEqual(out.domaines[0].sujets[0].suivis, [{ nom: "PC 1", coches: { "0": true }, cree_le: "2026-12-03T10:00:00Z" }]);
+  const sansRien = buildExport([{ id: "d1", nom: "K", position: 0 }], [{ id: "s1", domaine_id: "d1", titre: "T", position: 0, etapes: [] }], new Date());
+  assert.equal("icone" in sansRien.domaines[0], false);
+  assert.equal("suivis" in sansRien.domaines[0].sujets[0], false);
 });

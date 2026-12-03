@@ -159,19 +159,66 @@ export function moveItem(arr, index, delta) {
 }
 
 /** Construit l'objet d'export JSON, trié par position. */
-export function buildExport(domaines, sujets, now) {
+export function buildExport(domaines, sujets, now, suivis = []) {
   const byPos = (a, b) => (a.position ?? 0) - (b.position ?? 0);
+  const avecIcone = (x) => (normalizeIcone(x.icone) ? { icone: normalizeIcone(x.icone) } : {});
   return {
     version: 1,
     exporte_le: now.toISOString(),
     domaines: [...domaines].sort(byPos).map((d) => ({
       nom: d.nom,
-      sujets: sujets.filter((s) => s.domaine_id === d.id).sort(byPos).map((s) => ({
-        titre: s.titre,
-        etapes: normalizeEtapes(s.etapes),
-      })),
+      ...avecIcone(d),
+      sujets: sujets.filter((s) => s.domaine_id === d.id).sort(byPos).map((s) => {
+        const siens = suivis.filter((x) => x.sujet_id === s.id)
+          .map((x) => ({ nom: x.nom, coches: normalizeCoches(x.coches), cree_le: x.created_at }));
+        return {
+          titre: s.titre,
+          ...avecIcone(s),
+          etapes: normalizeEtapes(s.etapes),
+          ...(siens.length ? { suivis: siens } : {}),
+        };
+      }),
     })),
   };
+}
+
+// ---------- Icônes ----------
+
+/** Icône (emoji) d'un domaine ou d'un sujet : texte court, sinon null. */
+export function normalizeIcone(x) {
+  const t = typeof x === "string" ? x.trim() : "";
+  return t && t.length <= 16 ? t : null;
+}
+
+// ---------- Suivis (copie à cocher d'un sujet) ----------
+
+/** Clé d'une étape dans un suivi : index séparés par des points ("0", "0.1"). */
+export const cleEtape = (chemin) => chemin.join(".");
+/** Clé d'une tâche de checklist dans un suivi : "<étape>:<bloc>:<tâche>". */
+export const cleTache = (chemin, bloc, item) => `${cleEtape(chemin)}:${bloc}:${item}`;
+
+/** Coches d'un suivi : seules les clés à true sont gardées. */
+export function normalizeCoches(raw) {
+  if (!estObjet(raw)) return {};
+  return Object.fromEntries(Object.entries(raw).filter(([, v]) => v === true));
+}
+
+/** Coche ou décoche une clé ; renvoie une copie (décocher retire la clé). */
+export function basculerCoche(coches, cle) {
+  const copie = { ...coches };
+  if (copie[cle]) delete copie[cle]; else copie[cle] = true;
+  return copie;
+}
+
+/** Chemins de toutes les étapes, à tous les niveaux. */
+function chemins(etapes, prefixe = []) {
+  return etapes.flatMap((e, i) => [[...prefixe, i], ...chemins(e.sousEtapes, [...prefixe, i])]);
+}
+
+/** Étapes et sous-étapes cochées / total (étapes normalisées). */
+export function progressionSuivi(etapes, coches) {
+  const tous = chemins(etapes);
+  return { faites: tous.filter((c) => coches[cleEtape(c)] === true).length, total: tous.length };
 }
 
 /** Nom de fichier d'export (date locale). */

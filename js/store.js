@@ -43,23 +43,25 @@ function estErreurReseau(e) {
 
 async function chargerDistant() {
   const client = await getClient();
-  const [d, s] = await Promise.all([
+  const [d, s, v] = await Promise.all([
     client.from("domaines").select("*").order("position"),
     client.from("sujets").select("*").order("position"),
+    client.from("suivis").select("*").order("created_at"),
   ]);
   if (d.error) throw d.error;
   if (s.error) throw s.error;
-  return { d, s };
+  if (v.error) throw v.error;
+  return { d, s, v };
 }
 
-/** Lit domaines et sujets depuis Supabase. */
+/** Lit domaines, sujets et suivis depuis Supabase. */
 export async function loadAll() {
   if (typeof navigator !== "undefined" && navigator.onLine === false) {
     throw Object.assign(new Error("Impossible de charger les notes : connexion indisponible."), { reseau: true });
   }
   try {
-    const { d, s } = await avecDelai(chargerDistant(), DELAI_MS);
-    return { domaines: d.data, sujets: s.data };
+    const { d, s, v } = await avecDelai(chargerDistant(), DELAI_MS);
+    return { domaines: d.data, sujets: s.data, suivis: v.data };
   } catch (e) {
     const reseau = estErreurReseau(e);
     throw Object.assign(
@@ -72,15 +74,16 @@ export async function loadAll() {
 /** Supprime l'ancienne copie locale des notes (versions précédentes de l'appli). */
 try { localStorage.removeItem("carnet-devops-cache"); } catch {}
 
-export async function createDomaine(nom, position = 0) {
-  const { data, error } = await (await db()).from("domaines").insert({ nom, position }).select().single();
+export async function createDomaine(nom, position = 0, icone = null) {
+  const { data, error } = await (await db()).from("domaines").insert({ nom, position, icone }).select().single();
   if (error) throw fail("Impossible de créer le domaine.", error);
   return data;
 }
 
-export async function renameDomaine(id, nom) {
-  const { error } = await (await db()).from("domaines").update({ nom }).eq("id", id);
-  if (error) throw fail("Impossible de renommer le domaine.", error);
+/** Change le nom et l'icône d'un domaine. */
+export async function updateDomaine(id, { nom, icone }) {
+  const { error } = await (await db()).from("domaines").update({ nom, icone }).eq("id", id);
+  if (error) throw fail("Impossible de modifier le domaine.", error);
 }
 
 export async function deleteDomaine(id) {
@@ -88,10 +91,10 @@ export async function deleteDomaine(id) {
   if (error) throw fail("Impossible de supprimer le domaine.", error);
 }
 
-export async function createSujet(domaineId, titre, position = 0) {
+export async function createSujet(domaineId, titre, position = 0, icone = null) {
   const { data, error } = await (await db())
     .from("sujets")
-    .insert({ domaine_id: domaineId, titre, position, etapes: [] })
+    .insert({ domaine_id: domaineId, titre, position, icone, etapes: [] })
     .select()
     .single();
   if (error) throw fail("Impossible de créer le sujet.", error);
@@ -113,6 +116,38 @@ export async function saveSujet(sujet) {
       new Error("updated_at obsolète ou sujet supprimé"));
   }
   return data;
+}
+
+/** Change l'icône d'un sujet ; renvoie la ligne (nouvel updated_at). */
+export async function setIconeSujet(id, icone) {
+  const { data, error } = await (await db()).from("sujets").update({ icone }).eq("id", id).select().single();
+  if (error) throw fail("Impossible de changer l'icône.", error);
+  return data;
+}
+
+// ---------- Suivis ----------
+
+export async function createSuivi(sujetId, nom) {
+  const { data, error } = await (await db()).from("suivis").insert({ sujet_id: sujetId, nom, coches: {} }).select().single();
+  if (error) throw fail("Impossible de créer le suivi.", error);
+  return data;
+}
+
+/** Enregistre les coches d'un suivi (la dernière écriture gagne) ; renvoie la ligne. */
+export async function saveCoches(id, coches) {
+  const { data, error } = await (await db()).from("suivis").update({ coches }).eq("id", id).select().single();
+  if (error) throw fail("Impossible d'enregistrer la case.", error);
+  return data;
+}
+
+export async function renameSuivi(id, nom) {
+  const { error } = await (await db()).from("suivis").update({ nom }).eq("id", id);
+  if (error) throw fail("Impossible de renommer le suivi.", error);
+}
+
+export async function deleteSuivi(id) {
+  const { error } = await (await db()).from("suivis").delete().eq("id", id);
+  if (error) throw fail("Impossible de supprimer le suivi.", error);
 }
 
 const BUCKET = "images";
