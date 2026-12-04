@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   normalizeEtapes, cleanCommand, normalizeText, searchNotes,
-  moveItem, buildExport, exportFilename, texteBloc, trouverPartie, NIVEAUX_MAX, compterTaches, compterCommandes, basculerTache, changerStatut, STATUTS, grouperBlocs, cleEtape, cleTache, normalizeCoches, basculerCoche, progressionSuivi, normalizeIcone,
+  moveItem, buildExport, exportFilename, texteBloc, trouverPartie, NIVEAUX_MAX, compterTaches, compterCommandes, basculerTache, changerStatut, STATUTS, grouperBlocs, cleEtape, cleTache, normalizeCoches, basculerCoche, progressionSuivi, normalizeIcone, retirerSudo, contientSudo,
 } from "../js/model.js";
 
 test("normalizeEtapes : entrées invalides", () => {
@@ -250,4 +250,31 @@ test("buildExport : icônes et suivis", () => {
   const sansRien = buildExport([{ id: "d1", nom: "K", position: 0 }], [{ id: "s1", domaine_id: "d1", titre: "T", position: 0, etapes: [] }], new Date());
   assert.equal("icone" in sansRien.domaines[0], false);
   assert.equal("suivis" in sansRien.domaines[0].sujets[0], false);
+});
+
+test("retirerSudo : retire sudo en tête de commande", () => {
+  assert.equal(retirerSudo("sudo apt update"), "apt update");
+  assert.equal(retirerSudo("  sudo  systemctl restart kubelet"), "  systemctl restart kubelet");
+  assert.equal(retirerSudo("$ sudo ls"), "$ ls");
+  assert.equal(retirerSudo("sudo apt update\nsudo apt install -y curl"), "apt update\napt install -y curl");
+  assert.equal(retirerSudo("sudo a && sudo b || sudo c; sudo d | sudo tee f"), "a && b || c; d | tee f");
+  assert.equal(retirerSudo("echo $(sudo cat /etc/x)"), "echo $(cat /etc/x)");
+});
+
+test("retirerSudo : laisse le reste intact", () => {
+  assert.equal(retirerSudo("sudo -i"), "sudo -i"); // option : on ne touche pas
+  assert.equal(retirerSudo("sudo -E env"), "sudo -E env");
+  assert.equal(retirerSudo("echo sudo apt"), "echo sudo apt"); // argument, pas une commande
+  assert.equal(retirerSudo("sudoers"), "sudoers");
+  assert.equal(retirerSudo("ls /etc/sudoers.d"), "ls /etc/sudoers.d");
+  assert.equal(retirerSudo(""), "");
+  assert.equal(retirerSudo(undefined), "");
+});
+
+test("contientSudo", () => {
+  assert.equal(contientSudo("sudo apt update"), true);
+  assert.equal(contientSudo("kubectl get pods\nsudo reboot"), true);
+  assert.equal(contientSudo("sudo -i"), false);
+  assert.equal(contientSudo("visudo"), false);
+  assert.equal(contientSudo(""), false);
 });

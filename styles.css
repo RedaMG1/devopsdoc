@@ -594,3 +594,20 @@ body.plein-ecran .main-inner { max-width: 1200px; }
 .validee > :not(.suivi-case):not(.sous-etapes) { opacity: .55; }
 .etape.validee > .num { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
 .suivi-fini { display: flex; align-items: center; gap: 8px; justify-content: center; padding: 14px; border-radius: var(--radius); color: var(--accent); background: var(--accent-soft); font-weight: 600; }
+
+/* Interrupteur sudo (barre du sujet) */
+.sudo-btn span { font-family: var(--mono); font-size: 12.5px; }
+.sudo-btn.off { color: var(--accent); background: var(--panel-2); }
+.sudo-btn.off svg { opacity: .6; }
+
+/* Bouton « remonter en haut » */
+.haut {
+  position: fixed; right: 22px; bottom: 22px; z-index: 50;
+  width: 42px; height: 42px; border-radius: 50%; display: grid; place-items: center;
+  border: 1px solid var(--line-2); background: var(--panel); color: var(--text);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, .18); cursor: pointer;
+  opacity: 0; transform: translateY(10px); pointer-events: none; transition: opacity .2s, transform .2s;
+}
+.haut.visible { opacity: 1; transform: none; pointer-events: auto; }
+.haut:hover { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
+@media print { .haut { display: none; } }

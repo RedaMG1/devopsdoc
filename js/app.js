@@ -2,7 +2,7 @@
 import {
   normalizeEtapes, cleanCommand, searchNotes, moveItem, buildExport, exportFilename,
   compterTaches, compterCommandes, basculerTache, grouperBlocs, changerStatut, trouverPartie, NIVEAUX_MAX, STATUTS,
-  cleEtape, cleTache, normalizeCoches, basculerCoche, progressionSuivi, normalizeIcone,
+  cleEtape, cleTache, normalizeCoches, basculerCoche, progressionSuivi, normalizeIcone, retirerSudo, contientSudo,
 } from "./model.js";
 import {
   loadAll, createDomaine, updateDomaine, deleteDomaine, createSujet, saveSujet, deleteSujet, uploadImage, imageUrl,
@@ -26,6 +26,7 @@ const state = {
   requete: "",
   echecChargement: false,
   pret: false, // premier chargement terminé (évite d'afficher l'accueil vide trop tôt)
+  sansSudo: false, // commandes affichées et copiées sans `sudo` (en mémoire seulement : remis à zéro au rechargement)
 };
 
 const $ = (id) => document.getElementById(id);
@@ -455,6 +456,23 @@ function boutonPleinEcran() {
   });
 }
 
+/** Au moins une commande du sujet commence par `sudo` (étapes et sous-étapes). */
+function aDesSudo(etapes) {
+  return etapes.some((e) => e.blocs.some((b) => b.type === "commande" && contientSudo(b.contenu)) || aDesSudo(e.sousEtapes));
+}
+
+/** Interrupteur sudo : retire ou remet `sudo` dans les commandes affichées et copiées (pas enregistré). */
+function boutonSudo() {
+  const avec = !state.sansSudo;
+  const b = bouton({
+    ico: "terminal", label: avec ? "Avec sudo" : "Sans sudo", cls: `ghost sudo-btn${avec ? "" : " off"}`,
+    title: avec ? "Retirer sudo des commandes" : "Remettre sudo dans les commandes",
+    onclick: () => { state.sansSudo = avec; renderMain(); },
+  });
+  b.setAttribute("aria-pressed", String(avec));
+  return b;
+}
+
 /** Checklist. Dans un suivi, les cases sont celles du suivi (la documentation n'est pas touchée). */
 function renderTaches(bloc, chemin, suivi = null) {
   const coches = suivi ? normalizeCoches(suivi.coches) : null;
@@ -481,11 +499,12 @@ function renderTaches(bloc, chemin, suivi = null) {
 function renderBloc(bloc, chemin, suivi = null) {
   if (bloc.type === "taches") return renderTaches(bloc, chemin, suivi);
   if (bloc.type === "commande") {
+    const texte = state.sansSudo ? retirerSudo(bloc.contenu) : bloc.contenu;
     const libelle = h("span", { textContent: "Copier" });
     const copier = h("button", { type: "button", class: "copy", title: "Copier la commande" }, icon("copy", 14), libelle);
     copier.addEventListener("click", async () => {
       try {
-        await navigator.clipboard.writeText(cleanCommand(bloc.contenu));
+        await navigator.clipboard.writeText(cleanCommand(texte));
         copier.classList.add("copied");
         copier.firstChild.replaceWith(icon("check", 14));
         libelle.textContent = "Copié";
@@ -502,7 +521,7 @@ function renderBloc(bloc, chemin, suivi = null) {
       h("div", { class: "cmd-head" },
         h("div", { class: "cmd-label" }, h("span", { class: "dots" }, h("i"), h("i"), h("i")), icon("terminal", 13), "shell"),
         copier),
-      h("pre", {}, h("code", { textContent: bloc.contenu })));
+      h("pre", {}, h("code", { textContent: texte })));
   }
   if (bloc.type === "image") {
     const url = imageUrl(bloc.src);
@@ -555,6 +574,7 @@ function enTeteSujet(sujet, etapes) {
     h("div", { class: "head-row" },
       h("div", { class: "titre-sujet" }, boutonIcone, h("h1", { textContent: sujet.titre })),
       h("div", { class: "toolbar" },
+        aDesSudo(etapes) ? boutonSudo() : null,
         boutonPleinEcran(),
         enCours || !doc ? null : bouton({ ico: "pencil", label: "Modifier", title: "Modifier tout le sujet", onclick: () => editer(), edit: true }))),
     h("div", { class: "meta" },
@@ -1265,6 +1285,13 @@ window.addEventListener("hashchange", async () => {
 });
 document.addEventListener("input", memoriserBientot);
 $("main").addEventListener("scroll", memoriserBientot, { passive: true });
+
+// Bouton « remonter en haut », en bas à droite, visible dès qu'on a défilé.
+const boutonHaut = h("button", { type: "button", class: "haut", title: "Remonter en haut de la page", onclick: () => $("main").scrollTo({ top: 0, behavior: "smooth" }) }, icon("up", 20));
+boutonHaut.setAttribute("aria-label", boutonHaut.title);
+document.body.append(boutonHaut);
+const majBoutonHaut = () => boutonHaut.classList.toggle("visible", $("main").scrollTop > 400);
+$("main").addEventListener("scroll", majBoutonHaut, { passive: true });
 
 async function charger({ silencieux = false } = {}) {
   if (!silencieux) message("");

@@ -120,6 +120,22 @@ export function cleanCommand(text) {
   return lignes.join("\n");
 }
 
+/**
+ * `sudo` placé en tête de commande : début de ligne (après un éventuel `$ `), ou après `&&`, `||`, `;`, `|`, `$(`, `` ` ``.
+ * `sudo -…` (avec options) n'est pas concerné : le retirer changerait le sens de la commande.
+ */
+const SUDO = /(^[ \t]*(?:\$ )?|(?:&&|\|\||[;|`]|\$\()[ \t]*)sudo[ \t]+(?=[^\s-])/m;
+
+/** Retire les `sudo` en tête de commande (voir SUDO) ; le reste du texte est inchangé. */
+export function retirerSudo(text) {
+  return String(text ?? "").replace(new RegExp(SUDO.source, "gm"), "$1");
+}
+
+/** Le texte contient-il un `sudo` que retirerSudo enlèverait ? */
+export function contientSudo(text) {
+  return SUDO.test(String(text ?? ""));
+}
+
 /** Minuscules sans accents. */
 export function normalizeText(s) {
   return String(s ?? "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
