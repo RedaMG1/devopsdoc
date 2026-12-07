@@ -2,7 +2,7 @@
 import {
   normalizeEtapes, cleanCommand, searchNotes, moveItem, buildExport, exportFilename,
   compterTaches, compterCommandes, basculerTache, grouperBlocs, changerStatut, trouverPartie, NIVEAUX_MAX, STATUTS,
-  cleEtape, cleTache, normalizeCoches, basculerCoche, progressionSuivi, normalizeIcone, retirerSudo, contientSudo,
+  cleEtape, cleTache, normalizeCoches, basculerCoche, progressionSuivi, normalizeIcone, retirerSudo, contientSudo, deplacerBloc,
 } from "./model.js";
 import {
   loadAll, createDomaine, updateDomaine, deleteDomaine, createSujet, saveSujet, deleteSujet, uploadImage, imageUrl,
@@ -1001,7 +1001,78 @@ function editeurTaches(bloc, cle) {
   return zone;
 }
 
-function editeurBlocs(blocs, cle) {
+// ---------- Glisser-déposer des blocs (mode édition) ----------
+
+let blocGlisse = null; // { chemin, index } du bloc en cours de déplacement
+let depot = null; // { el, cls } : repère affiché à l'endroit du dépôt
+
+function marquerDepot(el, cls) {
+  if (depot?.el === el && depot.cls === cls) return;
+  depot?.el.classList.remove(depot.cls);
+  el.classList.add(cls);
+  depot = { el, cls };
+}
+
+function finGlisser() {
+  depot?.el.classList.remove(depot.cls);
+  depot = null;
+  blocGlisse = null;
+  document.querySelector(".bloc-edit.glisse")?.classList.remove("glisse");
+  document.body.classList.remove("glisse-bloc");
+}
+
+// Pendant un glisser, la page défile toute seule près du haut ou du bas de la zone de lecture.
+document.addEventListener("dragover", (e) => {
+  if (!blocGlisse) return;
+  const r = $("main").getBoundingClientRect();
+  const bord = 80;
+  if (e.clientY > r.bottom - bord) $("main").scrollTop += 16;
+  else if (e.clientY < r.top + bord) $("main").scrollTop -= 16;
+});
+
+/** Dépose le bloc glissé dans l'étape `chemin`, à la position `position` (liste telle qu'affichée). */
+function deposerBloc(chemin, position) {
+  const de = blocGlisse;
+  finGlisser();
+  if (!de || !state.draft) return;
+  state.draft.etapes = deplacerBloc(state.draft.etapes, de, { chemin, position });
+  renderMain();
+}
+
+/** Poignée ⋮⋮ d'un bloc : on la saisit pour glisser le bloc ailleurs (même étape ou autre étape). */
+function poigneeBloc(el, chemin, index) {
+  const p = h("span", { class: "poignee", title: "Glisser pour déplacer le bloc", draggable: true }, icon("grip", 16));
+  p.setAttribute("aria-hidden", "true"); // au clavier : boutons Monter / Descendre
+  p.addEventListener("dragstart", (e) => {
+    blocGlisse = { chemin, index };
+    e.dataTransfer.effectAllowed = "move";
+    e.dataTransfer.setData("application/x-ops-bloc", String(index));
+    e.dataTransfer.setDragImage(el, 24, 16);
+    requestAnimationFrame(() => { el.classList.add("glisse"); document.body.classList.add("glisse-bloc"); });
+  });
+  p.addEventListener("dragend", finGlisser);
+  return p;
+}
+
+/** Fait d'un bloc une cible de dépôt : moitié haute = avant, moitié basse = après. */
+function cibleBloc(el, chemin, index) {
+  const avant = (e) => { const r = el.getBoundingClientRect(); return e.clientY < r.top + r.height / 2; };
+  el.addEventListener("dragover", (e) => {
+    if (!blocGlisse) return;
+    e.preventDefault();
+    e.stopPropagation();
+    e.dataTransfer.dropEffect = "move";
+    marquerDepot(el, avant(e) ? "drop-avant" : "drop-apres");
+  });
+  el.addEventListener("drop", (e) => {
+    if (!blocGlisse) return;
+    e.preventDefault();
+    e.stopPropagation();
+    deposerBloc(chemin, avant(e) ? index : index + 1);
+  });
+}
+
+function editeurBlocs(blocs, cle, chemin) {
   return blocs.map((bloc, j) => {
     const type = TYPES_BLOC[bloc.type];
     const cleBloc = `${cle}-b${j}`;
@@ -1026,13 +1097,16 @@ function editeurBlocs(blocs, cle) {
       onclick: () => { if (bloc.facultatif) delete bloc.facultatif; else bloc.facultatif = true; renderMain(); },
     });
     bascule.setAttribute("aria-pressed", String(bloc.facultatif === true));
-    return h("div", { class: `bloc-edit${bloc.facultatif ? " facultatif" : ""}` },
-      h("div", { class: "bloc-edit-head" },
-        h("span", { class: `chip chip-${bloc.type}` }, icon(type.ico, 12), type.nom),
-        h("div", { class: "spacer" }),
-        bascule,
-        actions(blocs, j, { titre: "Supprimer ce bloc ?" })),
-      contenu);
+    const tete = h("div", { class: "bloc-edit-head" });
+    const el = h("div", { class: `bloc-edit${bloc.facultatif ? " facultatif" : ""}` }, tete, contenu);
+    tete.append(
+      poigneeBloc(el, chemin, j),
+      h("span", { class: `chip chip-${bloc.type}` }, icon(type.ico, 12), type.nom),
+      h("div", { class: "spacer" }),
+      bascule,
+      actions(blocs, j, { titre: "Supprimer ce bloc ?" }));
+    cibleBloc(el, chemin, j);
+    return el;
   });
 }
 
@@ -1070,7 +1144,7 @@ function editeurEtape(etape, chemin, liste) {
         titre: racine ? "Supprimer cette étape ?" : "Supprimer cette sous-étape ?",
         message: `« ${etape.titre || "Sans titre"} » et tout son contenu (sous-étapes comprises) seront retirés du brouillon.`,
       })),
-    ...editeurBlocs(etape.blocs, cle),
+    ...editeurBlocs(etape.blocs, cle, chemin),
     adders(etape.blocs, cle, chemin.length < NIVEAUX_MAX
       ? bouton({ ico: "sub", label: "Sous-étape", cls: "dashed sm", onclick: () => ajouterSousEtape(chemin) })
       : null));
@@ -1083,8 +1157,14 @@ function editeurEtape(etape, chemin, liste) {
     corps.append(ol);
   }
   corps.dataset.chemin = chemin.join(",");
-  corps.addEventListener("dragover", (e) => { if (e.dataTransfer?.types.includes("Files")) { e.preventDefault(); e.stopPropagation(); } });
+  // Bloc glissé sur l'étape, hors des blocs : il va à la fin de l'étape (repère sur la barre d'ajout).
+  const barreAjout = corps.querySelector(":scope > .adders");
+  corps.addEventListener("dragover", (e) => {
+    if (blocGlisse) { e.preventDefault(); e.stopPropagation(); marquerDepot(barreAjout, "drop-fin"); return; }
+    if (e.dataTransfer?.types.includes("Files")) { e.preventDefault(); e.stopPropagation(); }
+  });
   corps.addEventListener("drop", (e) => {
+    if (blocGlisse) { e.preventDefault(); e.stopPropagation(); deposerBloc(chemin, etape.blocs.length); return; }
     if (!e.dataTransfer?.files.length) return;
     e.preventDefault();
     e.stopPropagation();

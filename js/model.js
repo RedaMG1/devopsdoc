@@ -100,6 +100,22 @@ export function basculerTache(etapes, { chemin, bloc, item }) {
   return copie;
 }
 
+/**
+ * Déplace le bloc `de.index` de l'étape `de.chemin` vers l'étape `vers.chemin`, inséré à `vers.position`
+ * (index dans la liste telle qu'affichée, avant de retirer le bloc). Renvoie une copie ; chemin ou index invalide = copie inchangée.
+ */
+export function deplacerBloc(etapes, de, vers) {
+  const copie = structuredClone(etapes);
+  const source = trouverPartie(copie, de.chemin);
+  const cible = trouverPartie(copie, vers.chemin);
+  if (!source || !cible || !source.blocs[de.index]) return copie;
+  let position = Math.max(0, Math.min(vers.position, cible.blocs.length));
+  if (source === cible && de.index < position) position -= 1;
+  const [bloc] = source.blocs.splice(de.index, 1);
+  cible.blocs.splice(position, 0, bloc);
+  return copie;
+}
+
 /** Change le statut de l'étape désignée par `chemin` ("" = retiré). Renvoie une copie ; chemin ou statut invalide = copie inchangée. */
 export function changerStatut(etapes, chemin, statut) {
   const copie = structuredClone(etapes);

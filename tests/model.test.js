@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   normalizeEtapes, cleanCommand, normalizeText, searchNotes,
-  moveItem, buildExport, exportFilename, texteBloc, trouverPartie, NIVEAUX_MAX, compterTaches, compterCommandes, basculerTache, changerStatut, STATUTS, grouperBlocs, cleEtape, cleTache, normalizeCoches, basculerCoche, progressionSuivi, normalizeIcone, retirerSudo, contientSudo,
+  moveItem, buildExport, exportFilename, texteBloc, trouverPartie, NIVEAUX_MAX, compterTaches, compterCommandes, basculerTache, changerStatut, STATUTS, grouperBlocs, cleEtape, cleTache, normalizeCoches, basculerCoche, progressionSuivi, normalizeIcone, retirerSudo, contientSudo, deplacerBloc,
 } from "../js/model.js";
 
 test("normalizeEtapes : entrées invalides", () => {
@@ -277,4 +277,38 @@ test("contientSudo", () => {
   assert.equal(contientSudo("sudo -i"), false);
   assert.equal(contientSudo("visudo"), false);
   assert.equal(contientSudo(""), false);
+});
+
+test("deplacerBloc : dans la même étape", () => {
+  const b = (x) => ({ type: "texte", contenu: x });
+  const etapes = normalizeEtapes([{ titre: "1", blocs: [b("a"), b("b"), b("c")] }]);
+  const ordre = (e) => e[0].blocs.map((x) => x.contenu).join("");
+  // position = index d'insertion dans la liste telle qu'affichée (avant de retirer le bloc)
+  assert.equal(ordre(deplacerBloc(etapes, { chemin: [0], index: 0 }, { chemin: [0], position: 3 })), "bca");
+  assert.equal(ordre(deplacerBloc(etapes, { chemin: [0], index: 0 }, { chemin: [0], position: 2 })), "bac");
+  assert.equal(ordre(deplacerBloc(etapes, { chemin: [0], index: 2 }, { chemin: [0], position: 0 })), "cab");
+  assert.equal(ordre(deplacerBloc(etapes, { chemin: [0], index: 1 }, { chemin: [0], position: 1 })), "abc");
+  assert.equal(ordre(deplacerBloc(etapes, { chemin: [0], index: 1 }, { chemin: [0], position: 2 })), "abc");
+  assert.equal(ordre(etapes), "abc"); // l'original n'est pas modifié
+});
+
+test("deplacerBloc : vers une autre étape ou sous-étape", () => {
+  const b = (x) => ({ type: "texte", contenu: x });
+  const etapes = normalizeEtapes([
+    { titre: "1", blocs: [b("a"), b("b")], sousEtapes: [{ titre: "1.1", blocs: [] }] },
+    { titre: "2", blocs: [b("c")] },
+  ]);
+  const r = deplacerBloc(etapes, { chemin: [0], index: 1 }, { chemin: [1], position: 0 });
+  assert.deepEqual(r[0].blocs.map((x) => x.contenu), ["a"]);
+  assert.deepEqual(r[1].blocs.map((x) => x.contenu), ["b", "c"]);
+  const r2 = deplacerBloc(etapes, { chemin: [1], index: 0 }, { chemin: [0, 0], position: 0 });
+  assert.deepEqual(r2[0].sousEtapes[0].blocs.map((x) => x.contenu), ["c"]);
+  assert.deepEqual(r2[1].blocs, []);
+});
+
+test("deplacerBloc : chemins invalides = copie inchangée", () => {
+  const etapes = normalizeEtapes([{ titre: "1", blocs: [{ type: "texte", contenu: "a" }] }]);
+  assert.deepEqual(deplacerBloc(etapes, { chemin: [5], index: 0 }, { chemin: [0], position: 0 }), etapes);
+  assert.deepEqual(deplacerBloc(etapes, { chemin: [0], index: 3 }, { chemin: [0], position: 0 }), etapes);
+  assert.deepEqual(deplacerBloc(etapes, { chemin: [0], index: 0 }, { chemin: [9], position: 0 }), etapes);
 });

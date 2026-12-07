@@ -611,3 +611,21 @@ body.plein-ecran .main-inner { max-width: 1200px; }
 .haut.visible { opacity: 1; transform: none; pointer-events: auto; }
 .haut:hover { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
 @media print { .haut { display: none; } }
+
+/* Glisser-déposer des blocs (mode édition) */
+.bloc-edit { position: relative; }
+.poignee {
+  display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 26px; margin-right: 6px;
+  border-radius: 6px; color: var(--faint); cursor: grab; flex: none;
+}
+.poignee:hover { color: var(--text); background: var(--panel-2); }
+.poignee:active { cursor: grabbing; }
+.poignee svg circle { fill: currentColor; }
+.bloc-edit.glisse { opacity: .35; }
+.bloc-edit.drop-avant::before, .bloc-edit.drop-apres::after {
+  content: ""; position: absolute; left: 0; right: 0; height: 3px; border-radius: 2px; background: var(--accent); pointer-events: none;
+}
+.bloc-edit.drop-avant::before { top: -8px; }
+.bloc-edit.drop-apres::after { bottom: -8px; }
+.adders.drop-fin { outline: 2px dashed var(--accent); outline-offset: 5px; border-radius: 8px; }
+body.glisse-bloc .save-bar { pointer-events: none; opacity: .6; } /* laisse déposer sous la barre */
