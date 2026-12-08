@@ -683,3 +683,14 @@ h3 .var, h4 .var { --var: color-mix(in srgb, var(--danger) 85%, var(--text)); fo
 .bloc.lien:hover .lien-fleche { color: var(--accent); }
 .bloc.lien.introuvable { cursor: default; color: var(--muted); border-left-color: var(--danger); }
 .lien-choix { width: 100%; }
+
+/* Étape copiée, prête à coller */
+.barre-copie {
+  display: flex; align-items: center; gap: 10px; margin: 12px 0 0 48px; padding: 8px 10px 8px 14px;
+  border: 1px dashed color-mix(in srgb, var(--accent) 55%, transparent); border-radius: 10px;
+  background: color-mix(in srgb, var(--accent) 8%, transparent); font-size: 13.5px;
+}
+.barre-copie > svg { flex: none; color: var(--accent); }
+.barre-copie-texte { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.barre-copie .spacer { flex: 1; }
+.vide + .barre-copie { margin-left: 0; }

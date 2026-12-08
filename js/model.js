@@ -81,6 +81,29 @@ export function texteBloc(b) {
   return b.type === "image" ? b.legende : b.contenu;
 }
 
+/** Nombre de niveaux d'une étape normalisée, elle comprise (1 = pas de sous-étape). */
+export function profondeurEtape(etape) {
+  return 1 + Math.max(0, ...etape.sousEtapes.map(profondeurEtape));
+}
+
+/**
+ * Version texte d'une étape normalisée et de ses sous-étapes (pour le presse-papiers).
+ * `titreSujet(id)` donne le titre d'un sujet lié (ou null).
+ */
+export function texteEtape(etape, numero = "", titreSujet = () => null) {
+  const lignes = [`${numero} ${etape.titre}`.trim()];
+  for (const b of etape.blocs) {
+    if (b.facultatif && b.type !== "texte") lignes.push("(Facultatif)");
+    if (b.type === "texte") lignes.push(`${b.facultatif ? "(Facultatif) " : ""}${b.contenu}`);
+    else if (b.type === "commande") lignes.push("", b.contenu, "");
+    else if (b.type === "taches") lignes.push(...b.items.map((t) => `[${t.fait ? "x" : " "}] ${t.texte}`));
+    else if (b.type === "image") lignes.push(`[Image : ${b.legende || b.src}]`);
+    else if (b.type === "lien") lignes.push(`→ Voir le sujet « ${titreSujet(b.sujet) ?? "sujet introuvable"} »`);
+  }
+  etape.sousEtapes.forEach((se, k) => lignes.push("", texteEtape(se, numero ? `${numero}.${k + 1}` : "", titreSujet)));
+  return lignes.join("\n");
+}
+
 /** Nombre de tâches cochées / total (étapes normalisées). */
 export function compterTaches(etapes) {
   const items = parties(etapes).flatMap((p) => p.blocs).filter((b) => b.type === "taches").flatMap((b) => b.items);

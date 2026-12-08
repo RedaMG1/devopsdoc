@@ -2,7 +2,7 @@
 import {
   normalizeEtapes, cleanCommand, searchNotes, moveItem, buildExport, exportFilename,
   compterTaches, compterCommandes, basculerTache, grouperBlocs, changerStatut, trouverPartie, NIVEAUX_MAX, STATUTS,
-  cleEtape, cleTache, normalizeCoches, basculerCoche, progressionSuivi, normalizeIcone, retirerSudo, contientSudo, deplacerBloc, arbreSujets, ancetresSujet, decouperVariables,
+  cleEtape, cleTache, normalizeCoches, basculerCoche, progressionSuivi, normalizeIcone, retirerSudo, contientSudo, deplacerBloc, arbreSujets, ancetresSujet, decouperVariables, profondeurEtape, texteEtape,
 } from "./model.js";
 import {
   loadAll, createDomaine, updateDomaine, deleteDomaine, createSujet, saveSujet, deleteSujet, uploadImage, imageUrl,
@@ -27,6 +27,7 @@ const state = {
   echecChargement: false,
   pret: false, // premier chargement terminé (évite d'afficher l'accueil vide trop tôt)
   sansSudo: false, // commandes affichées et copiées sans `sudo` (en mémoire seulement : remis à zéro au rechargement)
+  etapeCopiee: null, // { etape, sujet } : étape copiée (blocs et sous-étapes compris), prête à coller — en mémoire seulement
 };
 
 const $ = (id) => document.getElementById(id);
@@ -682,7 +683,7 @@ function renderLecture(sujet) {
   if (!etapes.length) {
     root.append(h("div", { class: "vide" },
       h("p", { textContent: "Ce sujet est vide." }),
-      bouton({ ico: "plus", label: "Ajouter une étape", cls: "primary", onclick: ajouterEtape, edit: true })));
+      bouton({ ico: "plus", label: "Ajouter une étape", cls: "primary", onclick: ajouterEtape, edit: true })), barreCopie());
     return root;
   }
   const liste = h("ol", { class: "etapes" });
@@ -690,7 +691,7 @@ function renderLecture(sujet) {
     liste.append(h("li", { class: "etape" }, h("div", { class: "num", textContent: i + 1 }), etapeLecture(e, [i])));
   });
   root.append(liste);
-  if (!enCours) root.append(bouton({ ico: "plus", label: "Ajouter une étape", cls: "dashed add-etape", onclick: ajouterEtape, edit: true }));
+  if (!enCours) root.append(bouton({ ico: "plus", label: "Ajouter une étape", cls: "dashed add-etape", onclick: ajouterEtape, edit: true }), barreCopie());
   return root;
 }
 
@@ -710,7 +711,9 @@ function etapeLecture(etape, chemin) {
       !enCours && chemin.length < NIVEAUX_MAX
         ? bouton({ ico: "sub", label: "Sous-étape", cls: "ghost sm add-sub", title: `Ajouter une sous-étape dans ${numero}`, onclick: () => ajouterSousEtape(chemin), edit: true })
         : null,
-      enCours ? null : bouton({ ico: "pencil", label: "Modifier", cls: "ghost sm add-sub", title: `Modifier ${racine ? "l'étape" : "la sous-étape"} ${numero}`, onclick: () => editer(chemin), edit: true })),
+      enCours ? null : bouton({ ico: "pencil", label: "Modifier", cls: "ghost sm add-sub", title: `Modifier ${racine ? "l'étape" : "la sous-étape"} ${numero}`, onclick: () => editer(chemin), edit: true }),
+      boutonCopier(etape, chemin),
+      enCours ? null : boutonColler(chemin, "ghost sm add-sub")),
     ...grouperBlocs(etape.blocs).flatMap((g) => {
       const rendus = g.blocs.map(({ bloc, index }) => renderBloc(bloc, { chemin, bloc: index }));
       return g.facultatif ? [renderAstuce(rendus)] : rendus;
@@ -947,6 +950,79 @@ async function ajouterSousEtape(chemin) {
   parent.sousEtapes.push({ titre: "", blocs: [], sousEtapes: [] });
   focusApres = `${cleDe(chemin)}-s${parent.sousEtapes.length - 1}`;
   renderMain();
+}
+
+// ---------- Copier / coller une étape (blocs et sous-étapes compris) ----------
+
+const titreCopie = () => state.etapeCopiee?.etape.titre || "Sans titre";
+
+/** La copie tient-elle sous `chemin` (null = à la racine) sans dépasser NIVEAUX_MAX ? */
+const copieTient = (chemin) => !!state.etapeCopiee && (chemin?.length ?? 0) + profondeurEtape(state.etapeCopiee.etape) <= NIVEAUX_MAX;
+
+/** Copie l'étape (pour la coller dans l'appli) et son texte dans le presse-papiers. */
+async function copierEtape(etape, chemin) {
+  const copie = structuredClone(etape);
+  state.etapeCopiee = { etape: copie, sujet: sujetCourant()?.titre ?? "" };
+  const pourTexte = state.sansSudo
+    ? { ...copie, blocs: copie.blocs.map((b) => (b.type === "commande" ? { ...b, contenu: retirerSudo(b.contenu) } : b)) }
+    : copie;
+  try {
+    await navigator.clipboard.writeText(texteEtape(pourTexte, numeroDe(chemin), (id) => state.sujets.find((s) => s.id === id)?.titre ?? null));
+  } catch { /* presse-papiers refusé : la copie interne suffit */ }
+  renderMain();
+  message(`« ${titreCopie()} » copiée (avec tout son contenu). Colle-la avec « Coller » : à la fin d'un sujet ou en sous-étape.`, true);
+}
+
+/** Colle l'étape copiée à la fin du sujet (`chemin` null) ou en dernière sous-étape de `chemin`. */
+async function collerEtape(chemin = null) {
+  if (!state.etapeCopiee) return;
+  if (!copieTient(chemin)) { message(`Trop de niveaux : on ne peut pas coller « ${titreCopie()} » ici (${NIVEAUX_MAX} niveaux au maximum).`); return; }
+  const listeDe = () => (chemin ? trouverPartie(state.draft.etapes, chemin)?.sousEtapes : state.draft.etapes);
+  if (!enEdition()) {
+    await fileTaches;
+    if (!sujetCourant() || enEdition()) return;
+    commencerEdition();
+    const l = listeDe();
+    state.focusChemin = l ? [...(chemin ?? []), l.length] : null;
+  }
+  const liste = listeDe();
+  if (!liste) return;
+  liste.push(structuredClone(state.etapeCopiee.etape));
+  focusApres = chemin ? `${cleDe(chemin)}-s${liste.length - 1}` : `e${liste.length - 1}`;
+  renderMain();
+  message(`« ${titreCopie()} » collée. Pense à enregistrer.`, true);
+}
+
+function boutonCopier(etape, chemin) {
+  const quoi = chemin.length === 1 ? "l'étape" : "la sous-étape";
+  return bouton({
+    ico: "copy", label: "Copier", cls: "ghost sm add-sub",
+    title: `Copier ${quoi} ${numeroDe(chemin)} avec tout son contenu (blocs et sous-étapes)`,
+    onclick: () => copierEtape(etape, chemin),
+  });
+}
+
+/** « Coller » en sous-étape de `chemin` : seulement s'il y a une copie et qu'elle tient. */
+function boutonColler(chemin, cls) {
+  if (!copieTient(chemin)) return null;
+  return bouton({
+    ico: "paste", label: "Coller", cls,
+    title: `Coller « ${titreCopie()} » en sous-étape de ${numeroDe(chemin)}`,
+    onclick: () => collerEtape(chemin), edit: true,
+  });
+}
+
+/** Rappel de l'étape copiée, avec « Coller à la fin » et « Oublier ». */
+function barreCopie() {
+  const c = state.etapeCopiee;
+  if (!c) return null;
+  return h("div", { class: "barre-copie" },
+    icon("paste"),
+    h("span", { class: "barre-copie-texte" }, "Étape copiée : ", h("b", { textContent: `« ${titreCopie()} »` }),
+      c.sujet ? ` (de « ${c.sujet} »)` : ""),
+    h("div", { class: "spacer" }),
+    bouton({ ico: "paste", label: "Coller à la fin", cls: "sm", onclick: () => collerEtape(null), edit: true }),
+    bouton({ ico: "x", cls: "ghost sm", title: "Oublier l'étape copiée", onclick: () => { state.etapeCopiee = null; message(""); renderMain(); } }));
 }
 
 function renderAccueil() {
@@ -1201,7 +1277,7 @@ function editeurBlocs(blocs, cle, chemin) {
 }
 
 /** Boutons d'ajout de blocs (+ un bouton supplémentaire éventuel). */
-function adders(blocs, cle, extra = null) {
+function adders(blocs, cle, ...extra) {
   const ajouter = (bloc, suffixe = "") => { focusApres = `${cle}-b${blocs.length}${suffixe}`; blocs.push(bloc); renderMain(); };
   return h("div", { class: "adders" },
     bouton({ ico: "text", label: "Texte", cls: "dashed sm", onclick: () => ajouter({ type: "texte", contenu: "" }) }),
@@ -1224,7 +1300,7 @@ function adders(blocs, cle, extra = null) {
         ajouter({ type: "lien", sujet: cible.id });
       },
     }),
-    extra);
+    ...extra);
 }
 
 /** Carte d'édition d'une étape (ou sous-étape), sous-étapes comprises, à tous les niveaux. */
@@ -1240,6 +1316,7 @@ function editeurEtape(etape, chemin, liste) {
         oninput: (e) => { etape.titre = e.target.value; },
       }), cle),
       menuStatut(etape.statut, (v) => { if (v) etape.statut = v; else delete etape.statut; renderMain(); }),
+      boutonCopier(etape, chemin),
       seule ? null : actions(liste, chemin.at(-1), {
         titre: racine ? "Supprimer cette étape ?" : "Supprimer cette sous-étape ?",
         message: `« ${etape.titre || "Sans titre"} » et tout son contenu (sous-étapes comprises) seront retirés du brouillon.`,
@@ -1247,7 +1324,7 @@ function editeurEtape(etape, chemin, liste) {
     ...editeurBlocs(etape.blocs, cle, chemin),
     adders(etape.blocs, cle, chemin.length < NIVEAUX_MAX
       ? bouton({ ico: "sub", label: "Sous-étape", cls: "dashed sm", onclick: () => ajouterSousEtape(chemin) })
-      : null));
+      : null, boutonColler(chemin, "dashed sm")));
   if (etape.sousEtapes.length) {
     const ol = h("ol", { class: "sous-etapes" });
     etape.sousEtapes.forEach((se, k) => {
@@ -1308,7 +1385,7 @@ function renderEdition() {
     liste.append(h("li", { class: "etape" }, h("div", { class: "num", textContent: i + 1 }), editeurEtape(etape, [i], dr.etapes)));
   });
   root.append(liste);
-  root.append(bouton({ ico: "plus", label: "Ajouter une étape", cls: "dashed add-etape", onclick: ajouterEtape }));
+  root.append(bouton({ ico: "plus", label: "Ajouter une étape", cls: "dashed add-etape", onclick: ajouterEtape }), barreCopie());
   root.append(barreEdition("Mode édition"));
   return root;
 }

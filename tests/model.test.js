@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   normalizeEtapes, cleanCommand, normalizeText, searchNotes,
-  moveItem, buildExport, exportFilename, texteBloc, trouverPartie, NIVEAUX_MAX, compterTaches, compterCommandes, basculerTache, changerStatut, STATUTS, grouperBlocs, cleEtape, cleTache, normalizeCoches, basculerCoche, progressionSuivi, normalizeIcone, retirerSudo, contientSudo, deplacerBloc, arbreSujets, ancetresSujet, decouperVariables,
+  moveItem, buildExport, exportFilename, texteBloc, trouverPartie, NIVEAUX_MAX, compterTaches, compterCommandes, basculerTache, changerStatut, STATUTS, grouperBlocs, cleEtape, cleTache, normalizeCoches, basculerCoche, progressionSuivi, normalizeIcone, retirerSudo, contientSudo, deplacerBloc, arbreSujets, ancetresSujet, decouperVariables, profondeurEtape, texteEtape,
 } from "../js/model.js";
 
 test("normalizeEtapes : entrées invalides", () => {
@@ -386,4 +386,47 @@ test("bloc lien : garde l'id du sujet visé, ignore un lien vide", () => {
   ] }];
   assert.deepEqual(normalizeEtapes(raw)[0].blocs, [{ type: "lien", sujet: "abc-123" }, { type: "lien", sujet: "x", facultatif: true }]);
   assert.equal(texteBloc({ type: "lien", sujet: "abc" }), "");
+});
+
+// ---------- Copier une étape ----------
+const etapeCopie = normalizeEtapes([{
+  titre: "Fichier hosts",
+  blocs: [
+    { type: "texte", contenu: "Ajoute la ligne :" },
+    { type: "commande", contenu: "echo '10.0.0.5 nom-appli.local' | sudo tee -a /etc/hosts\nping nom-appli.local" },
+    { type: "taches", items: [{ texte: "Ping OK", fait: true }, { texte: "Page OK", fait: false }] },
+    { type: "image", src: "x/1.png", legende: "Le fichier hosts" },
+    { type: "lien", sujet: "abc" },
+    { type: "texte", contenu: "Astuce", facultatif: true },
+  ],
+  sousEtapes: [{ titre: "Windows", blocs: [{ type: "commande", contenu: "notepad C:\Windows\System32\drivers\etc\hosts" }], sousEtapes: [{ titre: "Admin" }] }],
+}])[0];
+
+test("profondeurEtape : nombre de niveaux, l'étape comprise", () => {
+  assert.equal(profondeurEtape(etapeCopie), 3);
+  assert.equal(profondeurEtape(normalizeEtapes([{ titre: "seule" }])[0]), 1);
+});
+
+test("texteEtape : version texte d'une étape et de ses sous-étapes", () => {
+  const t = texteEtape(etapeCopie, "6.4", (id) => (id === "abc" ? "Sujet lié" : null));
+  assert.equal(t, [
+    "6.4 Fichier hosts",
+    "Ajoute la ligne :",
+    "",
+    "echo '10.0.0.5 nom-appli.local' | sudo tee -a /etc/hosts",
+    "ping nom-appli.local",
+    "",
+    "[x] Ping OK",
+    "[ ] Page OK",
+    "[Image : Le fichier hosts]",
+    "→ Voir le sujet « Sujet lié »",
+    "(Facultatif) Astuce",
+    "",
+    "6.4.1 Windows",
+    "",
+    "notepad C:\Windows\System32\drivers\etc\hosts",
+    "",
+    "",
+    "6.4.1.1 Admin",
+  ].join("\n"));
 });
