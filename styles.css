@@ -665,3 +665,21 @@ body.glisse-bloc .save-bar { pointer-events: none; opacity: .6; } /* laisse dép
 .var { --var: #ff6b6b; color: var(--var); background: color-mix(in srgb, var(--var) 14%, transparent); border-radius: 4px; padding: 0 2px; font-weight: 600; }
 .bloc.texte .var { --var: color-mix(in srgb, var(--danger) 85%, var(--text)); font-family: var(--mono); font-size: .92em; }
 h3 .var, h4 .var { --var: color-mix(in srgb, var(--danger) 85%, var(--text)); font-family: var(--mono); font-size: .9em; }
+
+/* Bloc « lien vers un sujet » */
+.bloc.lien {
+  display: flex; align-items: center; gap: 12px; width: 100%; text-align: left; cursor: pointer;
+  padding: 12px 14px; border-radius: var(--radius); border: 1px solid var(--line-2);
+  background: var(--panel); color: var(--text); font: inherit;
+  border-left: 3px solid var(--accent); transition: background .15s, border-color .15s;
+}
+.bloc.lien:hover { background: var(--panel-2); border-color: var(--accent); }
+.lien-ico { flex: none; width: 34px; height: 34px; display: grid; place-items: center; border-radius: 9px; background: var(--accent-soft); color: var(--accent); font-size: 18px; }
+.lien-corps { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.lien-type { display: inline-flex; align-items: center; gap: 5px; font-size: 11px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--accent); }
+.lien-titre { font-size: 15px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lien-chemin { font-size: 12px; color: var(--faint); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lien-fleche { flex: none; color: var(--faint); }
+.bloc.lien:hover .lien-fleche { color: var(--accent); }
+.bloc.lien.introuvable { cursor: default; color: var(--muted); border-left-color: var(--danger); }
+.lien-choix { width: 100%; }

@@ -538,6 +538,39 @@ function renderTaches(bloc, chemin, suivi = null) {
     bloc.items.length ? liste : h("div", { class: "empty", textContent: "Checklist vide." }));
 }
 
+/** Renvoi vers un autre sujet : carte cliquable avec son nom (toujours à jour). */
+function renderLien(bloc) {
+  const cible = state.sujets.find((s) => s.id === bloc.sujet);
+  if (!cible) {
+    return h("div", { class: "bloc lien introuvable" }, icon("link", 16),
+      h("span", { textContent: "Sujet lié introuvable (il a peut-être été supprimé)." }));
+  }
+  const sous = cible.parent_id && cible.parent_id === state.courant;
+  const chemin = [domaineDe(cible)?.nom, ...ancetresSujet(state.sujets, cible.id).map((p) => p.titre)].filter(Boolean).join(" › ");
+  return h("button", { type: "button", class: "bloc lien", title: `Ouvrir « ${cible.titre} »`, onclick: () => ouvrirSujet(cible.id) },
+    h("span", { class: "lien-ico" }, iconeOu(cible.icone, "file", 18)),
+    h("span", { class: "lien-corps" },
+      h("span", { class: "lien-type" }, icon("link", 12), sous ? "Sous-sujet" : "Voir le sujet"),
+      h("strong", { class: "lien-titre", textContent: cible.titre }),
+      sous || !chemin ? null : h("span", { class: "lien-chemin", textContent: chemin })),
+    h("span", { class: "lien-fleche" }, icon("chevron", 16)));
+}
+
+/** Liste de tous les sujets (par domaine, sous-sujets en retrait) pour choisir la cible d'un lien. */
+function optionsSujets(exclure) {
+  const groupes = [];
+  for (const d of [...state.domaines].sort(parPos)) {
+    const groupe = h("optgroup", { label: d.nom });
+    const ajouter = ({ sujet: s, enfants }, niveau) => {
+      if (s.id !== exclure) groupe.append(h("option", { value: s.id, textContent: `${"\u00a0\u00a0\u00a0".repeat(niveau)}${niveau ? "↳ " : ""}${s.titre}` }));
+      for (const n of enfants) ajouter(n, niveau + 1);
+    };
+    for (const n of arbreSujets(state.sujets, d.id)) ajouter(n, 0);
+    if (groupe.children.length) groupes.push(groupe);
+  }
+  return groupes;
+}
+
 /** Texte dont les noms à remplacer (nom-appli, nom-cluster…) sont mis en couleur. */
 function avecVariables(texte) {
   return decouperVariables(texte).map((m) => (m.variable
@@ -572,6 +605,7 @@ function renderBloc(bloc, chemin, suivi = null) {
         copier),
       h("pre", {}, h("code", {}, ...avecVariables(texte))));
   }
+  if (bloc.type === "lien") return renderLien(bloc);
   if (bloc.type === "image") {
     const url = imageUrl(bloc.src);
     return h("figure", { class: "bloc image" },
@@ -1025,6 +1059,7 @@ const TYPES_BLOC = {
   commande: { ico: "terminal", nom: "Commande" },
   taches: { ico: "list", nom: "Checklist" },
   image: { ico: "image", nom: "Image" },
+  lien: { ico: "link", nom: "Lien vers un sujet" },
 };
 
 /** Éditeur d'une checklist : Entrée ajoute une tâche, Retour arrière sur une tâche vide la retire. */
@@ -1129,6 +1164,11 @@ function editeurBlocs(blocs, cle, chemin) {
     let contenu;
     if (bloc.type === "taches") {
       contenu = editeurTaches(bloc, cleBloc);
+    } else if (bloc.type === "lien") {
+      const choix = h("select", { class: "lien-choix", title: "Sujet vers lequel renvoyer", onchange: (e) => { bloc.sujet = e.target.value; } }, ...optionsSujets(state.draft?.id));
+      if (!state.sujets.some((s) => s.id === bloc.sujet)) choix.prepend(h("option", { value: bloc.sujet, textContent: "(sujet introuvable)" }));
+      choix.value = bloc.sujet;
+      contenu = champCle(choix, cleBloc);
     } else if (bloc.type === "image") {
       contenu = h("div", { class: "image-edit" },
         h("img", { src: imageUrl(bloc.src), alt: "" }),
@@ -1172,6 +1212,16 @@ function adders(blocs, cle, extra = null) {
       onclick: () => {
         const choix = h("input", { type: "file", accept: "image/*", multiple: true, onchange: () => ajouterImages(choix.files, blocs) });
         choix.click();
+      },
+    }),
+    bouton({
+      ico: "link", label: "Lien", cls: "dashed sm", title: "Renvoyer vers un autre sujet (par ex. un sous-sujet)",
+      onclick: () => {
+        const autres = state.sujets.filter((s) => s.id !== state.draft?.id);
+        if (!autres.length) { message("Aucun autre sujet vers lequel faire un lien."); return; }
+        // Par défaut : le premier sous-sujet du sujet édité, sinon le premier autre sujet.
+        const cible = autres.filter((s) => s.parent_id === state.draft?.id).sort(parPos)[0] ?? autres[0];
+        ajouter({ type: "lien", sujet: cible.id });
       },
     }),
     extra);

@@ -2,7 +2,7 @@
 
 const estObjet = (x) => x !== null && typeof x === "object" && !Array.isArray(x);
 const chaine = (x) => (typeof x === "string" ? x : "");
-const TYPES_BLOC = ["texte", "commande", "taches", "image"];
+const TYPES_BLOC = ["texte", "commande", "taches", "image", "lien"];
 
 /** Statuts possibles d'une étape (facultatif : absent = aucun statut). */
 export const STATUTS = [
@@ -17,10 +17,12 @@ function normalizeBlocs(raw) {
   return (Array.isArray(raw) ? raw : [])
     .filter((b) => estObjet(b) && TYPES_BLOC.includes(b.type))
     .filter((b) => b.type !== "image" || chaine(b.src))
+    .filter((b) => b.type !== "lien" || chaine(b.sujet))
     .map((b) => {
       const option = b.facultatif === true ? { facultatif: true } : {};
       if (b.type === "taches") return { type: "taches", items: (Array.isArray(b.items) ? b.items : []).filter(estObjet).map((t) => ({ texte: chaine(t.texte), fait: t.fait === true })), ...option };
       if (b.type === "image") return { type: "image", src: b.src, legende: chaine(b.legende), ...option };
+      if (b.type === "lien") return { type: "lien", sujet: b.sujet, ...option };
       return { type: b.type, contenu: chaine(b.contenu), ...option };
     });
 }
@@ -31,7 +33,8 @@ export const NIVEAUX_MAX = 4;
 /**
  * Normalise des étapes potentiellement malformées.
  * Étape = { titre, blocs, sousEtapes: [Étape], statut? } (imbrication jusqu'à NIVEAUX_MAX niveaux ; au-delà, ignoré).
- * Bloc = { type: "texte"|"commande", contenu } | { type: "taches", items: [{ texte, fait }] } | { type: "image", src, legende }.
+ * Bloc = { type: "texte"|"commande", contenu } | { type: "taches", items: [{ texte, fait }] } | { type: "image", src, legende }
+ *      | { type: "lien", sujet } (renvoi vers un autre sujet, par son id).
  * Tout bloc peut porter `facultatif: true` (astuce, pas obligatoire).
  */
 export function normalizeEtapes(raw, niveau = 1) {
@@ -73,6 +76,7 @@ export function grouperBlocs(blocs) {
 
 /** Texte cherchable d'un bloc. */
 export function texteBloc(b) {
+  if (b.type === "lien") return "";
   if (b.type === "taches") return b.items.map((t) => t.texte).join("\n");
   return b.type === "image" ? b.legende : b.contenu;
 }

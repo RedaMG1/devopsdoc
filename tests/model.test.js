@@ -376,3 +376,14 @@ test("decouperVariables : mon-… et <…> sont aussi à remplacer", () => {
   assert.equal(segs("if [ a < b ] && c > d"), "if [ a < b ] && c > d");
   assert.equal(segs("simon-x amon-y"), "simon-x amon-y");
 });
+
+test("bloc lien : garde l'id du sujet visé, ignore un lien vide", () => {
+  const raw = [{ titre: "A", blocs: [
+    { type: "lien", sujet: "abc-123" },
+    { type: "lien", sujet: "" },
+    { type: "lien" },
+    { type: "lien", sujet: "x", facultatif: true },
+  ] }];
+  assert.deepEqual(normalizeEtapes(raw)[0].blocs, [{ type: "lien", sujet: "abc-123" }, { type: "lien", sujet: "x", facultatif: true }]);
+  assert.equal(texteBloc({ type: "lien", sujet: "abc" }), "");
+});
