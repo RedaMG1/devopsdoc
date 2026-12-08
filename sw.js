@@ -1,5 +1,5 @@
 // Service worker d'Ops : coque applicative hors ligne.
-const CACHE = "ops-v15";
+const CACHE = "ops-v16";
 const CDN = "https://cdn.jsdelivr.net/npm/";
 const V = "@2.120.0/+esm";
 const CDN_URLS = [

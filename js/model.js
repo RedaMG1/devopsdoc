@@ -190,26 +190,76 @@ export function moveItem(arr, index, delta) {
   return out;
 }
 
-/** Construit l'objet d'export JSON, trié par position. */
+const parPosition = (a, b) => (a.position ?? 0) - (b.position ?? 0);
+
+// ---------- Sous-sujets ----------
+
+/** Parent d'un sujet s'il est valable (existe, même domaine, pas lui-même), sinon null. */
+function parentValable(parId, s) {
+  const p = s.parent_id ? parId.get(s.parent_id) : undefined;
+  return p && p.id !== s.id && p.domaine_id === s.domaine_id ? p : null;
+}
+
+/**
+ * Sujets d'un domaine en arbre : [{ sujet, enfants: [...] }], triés par position à chaque niveau.
+ * Un parent introuvable, d'un autre domaine ou pris dans une boucle : le sujet est affiché à la racine.
+ */
+export function arbreSujets(sujets, domaineId) {
+  const siens = sujets.filter((s) => s.domaine_id === domaineId).sort(parPosition);
+  const parId = new Map(siens.map((s) => [s.id, s]));
+  const enfants = new Map();
+  for (const s of siens) {
+    const p = parentValable(parId, s)?.id ?? null;
+    if (!enfants.has(p)) enfants.set(p, []);
+    enfants.get(p).push(s);
+  }
+  const vus = new Set();
+  const construire = (p) => (enfants.get(p) ?? []).filter((s) => !vus.has(s.id)).map((s) => {
+    vus.add(s.id);
+    return { sujet: s, enfants: construire(s.id) };
+  });
+  const racines = construire(null);
+  for (const s of siens) if (!vus.has(s.id)) { vus.add(s.id); racines.push({ sujet: s, enfants: construire(s.id) }); }
+  return racines;
+}
+
+/** Sujets parents d'un sujet, du plus haut au parent direct (s'arrête sur un parent non valable ou une boucle). */
+export function ancetresSujet(sujets, id) {
+  const parId = new Map(sujets.map((s) => [s.id, s]));
+  const chaine = [];
+  const vus = new Set([id]);
+  let s = parId.get(id);
+  while (s) {
+    const p = parentValable(parId, s);
+    if (!p || vus.has(p.id)) break;
+    vus.add(p.id);
+    chaine.unshift(p);
+    s = p;
+  }
+  return chaine;
+}
+
+/** Construit l'objet d'export JSON, trié par position (sous-sujets imbriqués dans `sous_sujets`). */
 export function buildExport(domaines, sujets, now, suivis = []) {
-  const byPos = (a, b) => (a.position ?? 0) - (b.position ?? 0);
   const avecIcone = (x) => (normalizeIcone(x.icone) ? { icone: normalizeIcone(x.icone) } : {});
+  const exporter = ({ sujet: s, enfants }) => {
+    const siens = suivis.filter((x) => x.sujet_id === s.id)
+      .map((x) => ({ nom: x.nom, coches: normalizeCoches(x.coches), cree_le: x.created_at }));
+    return {
+      titre: s.titre,
+      ...avecIcone(s),
+      etapes: normalizeEtapes(s.etapes),
+      ...(siens.length ? { suivis: siens } : {}),
+      ...(enfants.length ? { sous_sujets: enfants.map(exporter) } : {}),
+    };
+  };
   return {
     version: 1,
     exporte_le: now.toISOString(),
-    domaines: [...domaines].sort(byPos).map((d) => ({
+    domaines: [...domaines].sort(parPosition).map((d) => ({
       nom: d.nom,
       ...avecIcone(d),
-      sujets: sujets.filter((s) => s.domaine_id === d.id).sort(byPos).map((s) => {
-        const siens = suivis.filter((x) => x.sujet_id === s.id)
-          .map((x) => ({ nom: x.nom, coches: normalizeCoches(x.coches), cree_le: x.created_at }));
-        return {
-          titre: s.titre,
-          ...avecIcone(s),
-          etapes: normalizeEtapes(s.etapes),
-          ...(siens.length ? { suivis: siens } : {}),
-        };
-      }),
+      sujets: arbreSujets(sujets, d.id).map(exporter),
     })),
   };
 }

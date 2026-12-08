@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   normalizeEtapes, cleanCommand, normalizeText, searchNotes,
-  moveItem, buildExport, exportFilename, texteBloc, trouverPartie, NIVEAUX_MAX, compterTaches, compterCommandes, basculerTache, changerStatut, STATUTS, grouperBlocs, cleEtape, cleTache, normalizeCoches, basculerCoche, progressionSuivi, normalizeIcone, retirerSudo, contientSudo, deplacerBloc,
+  moveItem, buildExport, exportFilename, texteBloc, trouverPartie, NIVEAUX_MAX, compterTaches, compterCommandes, basculerTache, changerStatut, STATUTS, grouperBlocs, cleEtape, cleTache, normalizeCoches, basculerCoche, progressionSuivi, normalizeIcone, retirerSudo, contientSudo, deplacerBloc, arbreSujets, ancetresSujet,
 } from "../js/model.js";
 
 test("normalizeEtapes : entrées invalides", () => {
@@ -311,4 +311,37 @@ test("deplacerBloc : chemins invalides = copie inchangée", () => {
   assert.deepEqual(deplacerBloc(etapes, { chemin: [5], index: 0 }, { chemin: [0], position: 0 }), etapes);
   assert.deepEqual(deplacerBloc(etapes, { chemin: [0], index: 3 }, { chemin: [0], position: 0 }), etapes);
   assert.deepEqual(deplacerBloc(etapes, { chemin: [0], index: 0 }, { chemin: [9], position: 0 }), etapes);
+});
+
+// ---------- Sous-sujets ----------
+const sj = (id, parent_id = null, position = 0, domaine_id = "d1") => ({ id, titre: id.toUpperCase(), domaine_id, parent_id, position, etapes: [] });
+const forme = (arbre) => arbre.map((n) => (n.enfants.length ? { [n.sujet.id]: forme(n.enfants) } : n.sujet.id));
+
+test("arbreSujets : sujets à la racine et sous-sujets, triés par position", () => {
+  const sujets = [sj("a", null, 1), sj("b", null, 0), sj("a2", "a", 1), sj("a1", "a", 0), sj("a1x", "a1"), sj("z", null, 0, "d2")];
+  assert.deepEqual(forme(arbreSujets(sujets, "d1")), ["b", { a: [{ a1: ["a1x"] }, "a2"] }]);
+  assert.deepEqual(forme(arbreSujets(sujets, "d2")), ["z"]);
+});
+
+test("arbreSujets : parent introuvable, dans un autre domaine ou boucle = affiché à la racine", () => {
+  const sujets = [sj("a", "inconnu"), sj("b", "z", 1), sj("z", null, 0, "d2"), sj("c", "d", 2), sj("d", "c", 3)];
+  const ids = (arbre) => arbre.flatMap((n) => [n.sujet.id, ...ids(n.enfants)]);
+  assert.deepEqual(ids(arbreSujets(sujets, "d1")).sort(), ["a", "b", "c", "d"]); // chacun une seule fois
+  assert.deepEqual(forme(arbreSujets(sujets, "d1")).slice(0, 2), ["a", "b"]);
+});
+
+test("ancetresSujet : du plus haut au parent direct", () => {
+  const sujets = [sj("a"), sj("b", "a"), sj("c", "b"), sj("x", "y"), sj("y", "x"), sj("o", "z"), sj("z", null, 0, "d2")];
+  assert.deepEqual(ancetresSujet(sujets, "c").map((s) => s.id), ["a", "b"]);
+  assert.deepEqual(ancetresSujet(sujets, "a"), []);
+  assert.deepEqual(ancetresSujet(sujets, "inconnu"), []);
+  assert.ok(ancetresSujet(sujets, "x").length <= 1); // boucle : s'arrête
+  assert.deepEqual(ancetresSujet(sujets, "o"), []); // parent dans un autre domaine : ignoré
+});
+
+test("buildExport : sous-sujets imbriqués", () => {
+  const out = buildExport([{ id: "d1", nom: "D", position: 0 }], [sj("a"), sj("b", "a")], new Date(2026, 11, 8));
+  assert.equal(out.domaines[0].sujets.length, 1);
+  assert.equal(out.domaines[0].sujets[0].titre, "A");
+  assert.deepEqual(out.domaines[0].sujets[0].sous_sujets.map((s) => s.titre), ["B"]);
 });

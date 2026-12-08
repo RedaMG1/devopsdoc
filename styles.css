@@ -629,3 +629,34 @@ body.plein-ecran .main-inner { max-width: 1200px; }
 .bloc-edit.drop-apres::after { bottom: -8px; }
 .adders.drop-fin { outline: 2px dashed var(--accent); outline-offset: 5px; border-radius: 8px; }
 body.glisse-bloc .save-bar { pointer-events: none; opacity: .6; } /* laisse déposer sous la barre */
+
+/* Sous-sujets dans l'arbre */
+.sujet-row { display: flex; align-items: center; position: relative; border-radius: 7px; }
+.sujet-row .sujet-link { flex: 1; min-width: 0; padding-left: 4px; }
+.sujet-row .sujet-link.active::before { display: none; }
+.sujet-row.active::before {
+  content: ""; position: absolute; left: -11px; top: 6px; bottom: 6px; width: 2px; border-radius: 2px; background: var(--accent);
+}
+.sujet-row.active { background: var(--accent-soft); }
+.sujet-row.active .sujet-link { background: none; }
+.sujet-row:hover .row-actions, .sujet-row:focus-within .row-actions { opacity: 1; }
+.sujet-chev {
+  flex: none; width: 18px; height: 22px; display: grid; place-items: center; padding: 0;
+  border: 0; background: none; color: var(--faint); border-radius: 5px; cursor: pointer;
+}
+.sujet-chev.vide { cursor: default; }
+.sujet-chev:not(.vide):hover { color: var(--text); background: var(--panel-2); }
+.sujet-chev .ico { transition: transform .15s; }
+.sujet-row.open > .sujet-chev .ico { transform: rotate(90deg); }
+.sous-sujets { margin: 0 0 2px 9px; padding-left: 10px; border-left: 1px solid var(--line); }
+.sous-sujets .sujet-row.active::before { left: -11px; }
+
+/* Fil d'Ariane : sujets parents cliquables */
+.crumb { flex-wrap: wrap; }
+.crumb-sep { display: inline-flex; color: var(--faint); }
+.crumb-lien {
+  display: inline-flex; align-items: center; gap: 5px; border: 0; background: none; padding: 1px 4px; margin: 0 -4px;
+  color: var(--muted); font: inherit; border-radius: 5px; cursor: pointer;
+}
+.crumb-lien:hover { color: var(--text); background: var(--panel-2); }
+.crumb-sep .ico, .crumb-lien .ico { color: var(--faint); }

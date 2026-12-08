@@ -91,10 +91,10 @@ export async function deleteDomaine(id) {
   if (error) throw fail("Impossible de supprimer le domaine.", error);
 }
 
-export async function createSujet(domaineId, titre, position = 0, icone = null) {
+export async function createSujet(domaineId, titre, position = 0, icone = null, parentId = null) {
   const { data, error } = await (await db())
     .from("sujets")
-    .insert({ domaine_id: domaineId, titre, position, icone, etapes: [] })
+    .insert({ domaine_id: domaineId, titre, position, icone, parent_id: parentId, etapes: [] })
     .select()
     .single();
   if (error) throw fail("Impossible de créer le sujet.", error);
@@ -164,6 +164,12 @@ export async function uploadImage(blob, sujetId) {
   const { error } = await (await db()).storage.from(BUCKET).upload(src, blob, { contentType: blob.type, cacheControl: "31536000", upsert: false });
   if (error) throw fail(`Impossible d'envoyer l'image : ${error.message || "erreur inconnue"}`, error);
   return src;
+}
+
+/** Remonte les sous-sujets d'un sujet d'un niveau (sous `parentId`, ou à la racine si null). */
+export async function remonterSousSujets(id, parentId) {
+  const { error } = await (await db()).from("sujets").update({ parent_id: parentId }).eq("parent_id", id);
+  if (error) throw fail("Impossible de déplacer les sous-sujets.", error);
 }
 
 export async function deleteSujet(id) {

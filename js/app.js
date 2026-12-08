@@ -2,11 +2,11 @@
 import {
   normalizeEtapes, cleanCommand, searchNotes, moveItem, buildExport, exportFilename,
   compterTaches, compterCommandes, basculerTache, grouperBlocs, changerStatut, trouverPartie, NIVEAUX_MAX, STATUTS,
-  cleEtape, cleTache, normalizeCoches, basculerCoche, progressionSuivi, normalizeIcone, retirerSudo, contientSudo, deplacerBloc,
+  cleEtape, cleTache, normalizeCoches, basculerCoche, progressionSuivi, normalizeIcone, retirerSudo, contientSudo, deplacerBloc, arbreSujets, ancetresSujet,
 } from "./model.js";
 import {
   loadAll, createDomaine, updateDomaine, deleteDomaine, createSujet, saveSujet, deleteSujet, uploadImage, imageUrl,
-  setIconeSujet, createSuivi, saveCoches, renameSuivi, deleteSuivi,
+  setIconeSujet, remonterSousSujets, createSuivi, saveCoches, renameSuivi, deleteSuivi,
 } from "./store.js";
 import { h, icon } from "./dom.js";
 import { demanderTexte, demanderNomIcone, confirmer } from "./dialog.js";
@@ -18,7 +18,7 @@ const state = {
   suivis: [], // copies à cocher des sujets
   vue: "doc", // "doc" | "suivis" (liste) | "suivi" (un suivi ouvert)
   suivi: null, // id du suivi ouvert
-  ouverts: new Set(), // ids des domaines dépliés
+  ouverts: new Set(), // ids des domaines et des sujets dépliés dans l'arbre
   courant: null, // id du sujet affiché
   draft: null, // { id, titre, etapes } en mode édition
   original: "", // sérialisation du brouillon au début de l'édition
@@ -245,16 +245,48 @@ function renderTree() {
     if (!ouvert) continue;
     const liste = h("div", { class: "sujets" });
     if (!sujets.length) liste.append(h("div", { class: "empty", textContent: "Aucun sujet." }));
-    for (const s of sujets) {
-      const enCours = suivisDe(s.id).filter((x) => !termine(s, x)).length;
-      const badge = enCours ? h("span", { class: "suivi-badge", title: `${pluriel(enCours, "suivi")} en cours`, textContent: enCours }) : null;
-      liste.append(h("button", {
-        type: "button", class: "sujet-link" + (s.id === state.courant ? " active" : ""),
-        title: s.titre, onclick: () => ouvrirSujet(s.id),
-      }, iconeOu(s.icone, "file", 14), h("span", { class: "sujet-titre", textContent: s.titre }), badge));
-    }
+    for (const n of arbreSujets(state.sujets, d.id)) liste.append(...lignesSujet(d, n));
     tree.append(liste);
   }
+}
+
+/** Ligne d'un sujet dans l'arbre, suivie de ses sous-sujets s'il est déplié. */
+function lignesSujet(d, { sujet: s, enfants }) {
+  const aEnfants = enfants.length > 0;
+  const ouvert = aEnfants && state.ouverts.has(s.id);
+  const enCours = suivisDe(s.id).filter((x) => !termine(s, x)).length;
+  const badge = enCours ? h("span", { class: "suivi-badge", title: `${pluriel(enCours, "suivi")} en cours`, textContent: enCours }) : null;
+  let chev = h("span", { class: "sujet-chev vide" });
+  if (aEnfants) {
+    chev = h("button", {
+      type: "button", class: "sujet-chev", title: `${ouvert ? "Replier" : "Déplier"} (${pluriel(enfants.length, "sous-sujet")})`,
+      onclick: () => {
+        if (ouvert) state.ouverts.delete(s.id); else state.ouverts.add(s.id);
+        renderTree();
+        memoriserSession();
+      },
+    }, icon("chevron", 12));
+    chev.setAttribute("aria-expanded", String(ouvert));
+    chev.setAttribute("aria-label", chev.title);
+  }
+  const actif = s.id === state.courant;
+  const ligne = h("div", { class: `sujet-row${ouvert ? " open" : ""}${actif ? " active" : ""}` },
+    chev,
+    h("button", {
+      type: "button", class: "sujet-link" + (actif ? " active" : ""), title: s.titre, onclick: () => ouvrirSujet(s.id),
+    }, iconeOu(s.icone, "file", 14), h("span", { class: "sujet-titre", textContent: s.titre }), badge),
+    h("div", { class: "row-actions" },
+      bouton({ ico: "plus", onclick: () => actionNouveauSujet(d, s), title: "Ajouter un sous-sujet", edit: true })));
+  if (!ouvert) return [ligne];
+  const sous = h("div", { class: "sous-sujets" });
+  for (const n of enfants) sous.append(...lignesSujet(d, n));
+  return [ligne, sous];
+}
+
+/** Déplie dans l'arbre le domaine et les sujets parents d'un sujet. */
+function deplierVers(s) {
+  state.ouverts.add(s.domaine_id);
+  for (const p of ancetresSujet(state.sujets, s.id)) state.ouverts.add(p.id);
 }
 
 async function actionNouveauDomaine() {
@@ -307,16 +339,20 @@ async function actionSupprimerDomaine(d) {
   });
 }
 
-async function actionNouveauSujet(d) {
+/** Crée un sujet dans le domaine `d`, ou un sous-sujet de `parent`. */
+async function actionNouveauSujet(d, parent = null) {
   if (!(await peutQuitter())) return;
-  const r = await demanderNomIcone({ titre: "Nouveau sujet", label: `Dans « ${d.nom} »`, ok: "Créer", placeholder: "Installation d'un environnement de base" });
+  const r = await demanderNomIcone({
+    titre: parent ? "Nouveau sous-sujet" : "Nouveau sujet",
+    label: `Dans « ${parent ? parent.titre : d.nom} »`, ok: "Créer", placeholder: "Installation d'un environnement de base",
+  });
   if (!r) return;
   await run(async () => {
-    const pos = nextPosition(state.sujets.filter((s) => s.domaine_id === d.id));
-    const s = await createSujet(d.id, r.nom, pos, normalizeIcone(r.icone));
+    const freres = state.sujets.filter((s) => s.domaine_id === d.id && (s.parent_id ?? null) === (parent?.id ?? null));
+    const s = await createSujet(d.id, r.nom, nextPosition(freres), normalizeIcone(r.icone), parent?.id ?? null);
     state.sujets.push(s);
     majHorsLigne();
-    state.ouverts.add(d.id);
+    deplierVers(s);
     state.courant = s.id;
     Object.assign(state, { vue: "doc", suivi: null });
     commencerEdition();
@@ -335,7 +371,7 @@ async function ouvrirSujet(id) {
   state.courant = id;
   Object.assign(state, { vue: "doc", suivi: null });
   state.draft = null;
-  state.ouverts.add(s.domaine_id);
+  deplierVers(s);
   message("");
   renderTree();
   renderMain();
@@ -349,7 +385,13 @@ function iconeOu(emoji, defaut, taille, cls = "") {
 
 function crumb(sujet) {
   const d = domaineDe(sujet);
-  return h("div", { class: "crumb" }, iconeOu(d?.icone, "folder", 14), h("span", { textContent: d?.nom ?? "" }));
+  const fil = h("div", { class: "crumb" }, iconeOu(d?.icone, "folder", 14), h("span", { textContent: d?.nom ?? "" }));
+  for (const p of ancetresSujet(state.sujets, sujet.id)) {
+    fil.append(h("span", { class: "crumb-sep" }, icon("chevron", 12)),
+      h("button", { type: "button", class: "crumb-lien", title: `Ouvrir « ${p.titre} »`, onclick: () => ouvrirSujet(p.id) },
+        iconeOu(p.icone, "file", 13), h("span", { textContent: p.titre })));
+  }
+  return fil;
 }
 
 const texteTaches = ({ faites, total }) => `${faites}/${total} tâches faites`;
@@ -576,6 +618,7 @@ function enTeteSujet(sujet, etapes) {
       h("div", { class: "toolbar" },
         aDesSudo(etapes) ? boutonSudo() : null,
         boutonPleinEcran(),
+        enCours || !doc ? null : bouton({ ico: "sub", label: "Sous-sujet", cls: "ghost", title: "Créer un sous-sujet de ce sujet", onclick: () => actionNouveauSujet(domaineDe(sujet), sujet), edit: true }),
         enCours || !doc ? null : bouton({ ico: "pencil", label: "Modifier", title: "Modifier tout le sujet", onclick: () => editer(), edit: true }))),
     h("div", { class: "meta" },
       h("span", { textContent: pluriel(etapes.length, "étape") }), sep(),
@@ -1237,10 +1280,20 @@ async function actionEnregistrer() {
 
 async function actionSupprimerSujet() {
   const s = sujetCourant();
-  const ok = await confirmer({ titre: `Supprimer « ${s.titre} » ?`, message: "Le sujet et toutes ses étapes seront supprimés. Cette action est définitive.", ok: "Supprimer", danger: true });
+  const nbSous = state.sujets.filter((x) => x.parent_id === s.id).length;
+  const ok = await confirmer({
+    titre: `Supprimer « ${s.titre} » ?`,
+    message: "Le sujet et toutes ses étapes seront supprimés. Cette action est définitive."
+      + (nbSous === 1 ? " Son sous-sujet est gardé et remonte d'un niveau." : "")
+      + (nbSous > 1 ? ` Ses ${nbSous} sous-sujets sont gardés et remontent d'un niveau.` : ""),
+    ok: "Supprimer", danger: true,
+  });
   if (!ok) return;
   await run(async () => {
+    const parent = s.parent_id ?? null;
+    if (nbSous) await remonterSousSujets(s.id, parent);
     await deleteSujet(s.id);
+    for (const x of state.sujets) if (x.parent_id === s.id) x.parent_id = parent;
     state.sujets = state.sujets.filter((x) => x.id !== s.id);
     state.suivis = state.suivis.filter((x) => x.sujet_id !== s.id);
     state.courant = null;
@@ -1385,8 +1438,7 @@ async function charger({ silencieux = false } = {}) {
     if (state.vue === "suivi" && !suiviCourant()) Object.assign(state, { vue: state.courant ? "suivis" : "doc", suivi: null });
     // Brouillon sans modification sur une version dépassée : on repart de la version de la base.
     if (state.draft && s && s.updated_at !== state.draft.updated_at && !modifie()) commencerEdition();
-    const dom = s && domaineDe(s);
-    if (dom) state.ouverts.add(dom.id); // sujet ouvert par un lien : son domaine est déplié
+    if (s) deplierVers(s); // sujet ouvert par un lien : son domaine et ses sujets parents sont dépliés
   } catch (e) {
     // Rechargement raté : les notes déjà lues dans la base restent affichées.
     if (!state.domaines.length) state.echecChargement = true;
