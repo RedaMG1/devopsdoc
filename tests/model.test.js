@@ -364,3 +364,15 @@ test("decouperVariables : laisse le reste intact", () => {
   assert.deepEqual(decouperVariables("ls -la"), [{ texte: "ls -la", variable: false }]);
   assert.equal(decouperVariables("a nom-x b").map((s) => s.texte).join(""), "a nom-x b"); // texte reconstitué à l'identique
 });
+
+test("decouperVariables : mon-… et <…> sont aussi à remplacer", () => {
+  assert.equal(segs("host: nom-appli.mon-domaine"), "host: [nom-appli].[mon-domaine]");
+  assert.equal(segs("ssh -p 22 <utilisateur>@10.22.47.253"), "ssh -p 22 [<utilisateur>]@10.22.47.253");
+  assert.equal(segs("vlan <n°VLAN> untagged 12"), "vlan [<n°VLAN>] untagged 12");
+  assert.equal(segs("show mac-address <MAC> : sur quel port"), "show mac-address [<MAC>] : sur quel port");
+  // heredocs, redirections et comparaisons : rien
+  assert.equal(segs("cat > f <<'YAML'\nx\nYAML"), "cat > f <<'YAML'\nx\nYAML");
+  assert.equal(segs("sudo tee f >/dev/null <<'EOF'"), "sudo tee f >/dev/null <<'EOF'");
+  assert.equal(segs("if [ a < b ] && c > d"), "if [ a < b ] && c > d");
+  assert.equal(segs("simon-x amon-y"), "simon-x amon-y");
+});

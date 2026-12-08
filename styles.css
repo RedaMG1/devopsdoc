@@ -662,6 +662,6 @@ body.glisse-bloc .save-bar { pointer-events: none; opacity: .6; } /* laisse dép
 .crumb-sep .ico, .crumb-lien .ico { color: var(--faint); }
 
 /* Noms à remplacer (nom-appli, nom-cluster…) */
-.var { --var: #f5a524; color: var(--var); background: color-mix(in srgb, var(--var) 14%, transparent); border-radius: 4px; padding: 0 2px; font-weight: 600; }
-.bloc.texte .var { --var: color-mix(in srgb, #e08a00 75%, var(--text)); font-family: var(--mono); font-size: .92em; }
-h3 .var, h4 .var { --var: color-mix(in srgb, #e08a00 75%, var(--text)); font-family: var(--mono); font-size: .9em; }
+.var { --var: #ff6b6b; color: var(--var); background: color-mix(in srgb, var(--var) 14%, transparent); border-radius: 4px; padding: 0 2px; font-weight: 600; }
+.bloc.texte .var { --var: color-mix(in srgb, var(--danger) 85%, var(--text)); font-family: var(--mono); font-size: .92em; }
+h3 .var, h4 .var { --var: color-mix(in srgb, var(--danger) 85%, var(--text)); font-family: var(--mono); font-size: .9em; }
