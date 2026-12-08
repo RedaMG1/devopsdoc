@@ -430,3 +430,19 @@ test("texteEtape : version texte d'une étape et de ses sous-étapes", () => {
     "6.4.1.1 Admin",
   ].join("\n"));
 });
+
+test("étape optionnelle : gardée par normalizeEtapes, seulement si true", () => {
+  const e = normalizeEtapes([{ titre: "A", optionnel: true, sousEtapes: [{ titre: "B", optionnel: "oui" }] }]);
+  assert.equal(e[0].optionnel, true);
+  assert.equal("optionnel" in e[0].sousEtapes[0], false);
+});
+
+test("étape optionnelle : marquée dans le texte copié", () => {
+  const e = normalizeEtapes([{ titre: "A", sousEtapes: [{ titre: "Astuce", optionnel: true, blocs: [{ type: "texte", contenu: "x" }] }] }]);
+  assert.equal(texteEtape(e[0], "1"), "1 A\n\n1.1 Astuce (optionnel)\nx");
+});
+
+test("suivi : les étapes optionnelles (et leur contenu) ne comptent pas dans la progression", () => {
+  const e = normalizeEtapes([{ titre: "A", sousEtapes: [{ titre: "Astuce", optionnel: true, sousEtapes: [{ titre: "x" }] }, { titre: "A2" }] }]);
+  assert.deepEqual(progressionSuivi(e, { "0": true, "0.0": true }), { faites: 1, total: 2 });
+});

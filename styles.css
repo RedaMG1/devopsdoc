@@ -415,7 +415,7 @@ textarea.mono { font: 13px/1.65 var(--mono); background: var(--code-bg); color: 
 }
 
 /* Titre d'étape + bouton « Sous-étape » (lecture) */
-.titre-row { display: flex; align-items: center; gap: 10px; margin-bottom: 8px; min-height: 28px; }
+.titre-row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; margin-bottom: 8px; min-height: 28px; }
 .titre-row > :first-child { min-width: 0; }
 .btn.add-sub { height: 26px; padding: 0 8px; font-size: 12px; opacity: .45; }
 .btn.add-sub:hover, .btn.add-sub:focus-visible, .titre-row:hover .btn.add-sub { opacity: 1; }
@@ -694,3 +694,11 @@ h3 .var, h4 .var { --var: color-mix(in srgb, var(--danger) 85%, var(--text)); fo
 .barre-copie-texte { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .barre-copie .spacer { flex: 1; }
 .vide + .barre-copie { margin-left: 0; }
+
+/* Étape optionnelle (astuce) : badge à côté du titre */
+.badge-optionnel {
+  display: inline-flex; align-items: center; gap: 4px; flex: none; height: 22px; padding: 0 9px;
+  border: 1px solid color-mix(in srgb, var(--warn-fg) 45%, transparent); border-radius: 999px;
+  color: var(--warn-fg); background: var(--warn-bg);
+  font-size: 11.5px; font-weight: 600; letter-spacing: .01em;
+}

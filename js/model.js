@@ -32,7 +32,7 @@ export const NIVEAUX_MAX = 4;
 
 /**
  * Normalise des étapes potentiellement malformées.
- * Étape = { titre, blocs, sousEtapes: [Étape], statut? } (imbrication jusqu'à NIVEAUX_MAX niveaux ; au-delà, ignoré).
+ * Étape = { titre, blocs, sousEtapes: [Étape], statut?, optionnel? } (optionnel: true = astuce, pas obligatoire) (imbrication jusqu'à NIVEAUX_MAX niveaux ; au-delà, ignoré).
  * Bloc = { type: "texte"|"commande", contenu } | { type: "taches", items: [{ texte, fait }] } | { type: "image", src, legende }
  *      | { type: "lien", sujet } (renvoi vers un autre sujet, par son id).
  * Tout bloc peut porter `facultatif: true` (astuce, pas obligatoire).
@@ -44,6 +44,7 @@ export function normalizeEtapes(raw, niveau = 1) {
     blocs: normalizeBlocs(e.blocs),
     sousEtapes: normalizeEtapes(e.sousEtapes, niveau + 1),
     ...(estStatut(e.statut) ? { statut: e.statut } : {}),
+    ...(e.optionnel === true ? { optionnel: true } : {}),
   }));
 }
 
@@ -91,7 +92,7 @@ export function profondeurEtape(etape) {
  * `titreSujet(id)` donne le titre d'un sujet lié (ou null).
  */
 export function texteEtape(etape, numero = "", titreSujet = () => null) {
-  const lignes = [`${numero} ${etape.titre}`.trim()];
+  const lignes = [`${numero} ${etape.titre}${etape.optionnel ? " (optionnel)" : ""}`.trim()];
   for (const b of etape.blocs) {
     if (b.facultatif && b.type !== "texte") lignes.push("(Facultatif)");
     if (b.type === "texte") lignes.push(`${b.facultatif ? "(Facultatif) " : ""}${b.contenu}`);
@@ -342,9 +343,9 @@ export function basculerCoche(coches, cle) {
   return copie;
 }
 
-/** Chemins de toutes les étapes, à tous les niveaux. */
+/** Chemins de toutes les étapes obligatoires, à tous les niveaux (une étape optionnelle et son contenu sont ignorés). */
 function chemins(etapes, prefixe = []) {
-  return etapes.flatMap((e, i) => [[...prefixe, i], ...chemins(e.sousEtapes, [...prefixe, i])]);
+  return etapes.flatMap((e, i) => (e.optionnel ? [] : [[...prefixe, i], ...chemins(e.sousEtapes, [...prefixe, i])]));
 }
 
 /** Étapes et sous-étapes cochées / total (étapes normalisées). */

@@ -707,6 +707,7 @@ function etapeLecture(etape, chemin) {
   const corps = h("div", { class: racine ? "etape-body" : "sous-body" },
     h("div", { class: "titre-row" },
       h(racine ? "h3" : "h4", {}, ...avecVariables(etape.titre || (racine ? `Étape ${numero}` : `Sous-étape ${numero}`))),
+      badgeOptionnel(etape),
       enCours ? pastilleStatut(etape.statut) : menuStatut(etape.statut, (v) => changerStatutLecture(chemin, v), lectureSeule()),
       !enCours && chemin.length < NIVEAUX_MAX
         ? bouton({ ico: "sub", label: "Sous-étape", cls: "ghost sm add-sub", title: `Ajouter une sous-étape dans ${numero}`, onclick: () => ajouterSousEtape(chemin), edit: true })
@@ -815,7 +816,7 @@ function etapeSuivi(etape, chemin, suivi) {
   cb.addEventListener("change", () => basculerSuivi(suivi, cle));
   const corps = h("div", { class: `${racine ? "etape-body" : "sous-body"}${fait ? " validee" : ""}` },
     h("label", { class: "titre-row suivi-case" }, cb,
-      h(racine ? "h3" : "h4", {}, ...avecVariables(etape.titre || (racine ? `Étape ${numero}` : `Sous-étape ${numero}`)))),
+      h(racine ? "h3" : "h4", {}, ...avecVariables(etape.titre || (racine ? `Étape ${numero}` : `Sous-étape ${numero}`))), badgeOptionnel(etape)),
     ...grouperBlocs(etape.blocs).flatMap((g) => {
       const rendus = g.blocs.map(({ bloc, index }) => renderBloc(bloc, { chemin, bloc: index }, suivi));
       return g.facultatif ? [renderAstuce(rendus)] : rendus;
@@ -936,8 +937,24 @@ async function ajouterEtape() {
   renderMain();
 }
 
+/** Badge « Optionnel » à côté du titre d'une étape optionnelle (astuce). */
+function badgeOptionnel(etape) {
+  return etape.optionnel ? h("span", { class: "badge-optionnel", title: "Étape facultative : astuce, pas obligatoire" }, icon("bulb", 12), "Optionnel") : null;
+}
+
+/** Bascule « Optionnel » d'une étape en édition. */
+function basculeOptionnel(etape) {
+  const b = bouton({
+    ico: "bulb", label: "Optionnel", cls: `ghost sm astuce-btn${etape.optionnel ? " actif" : ""}`,
+    title: etape.optionnel ? "Optionnelle : cliquer pour la rendre obligatoire" : "Marquer comme optionnelle (astuce)",
+    onclick: () => { if (etape.optionnel) delete etape.optionnel; else etape.optionnel = true; renderMain(); },
+  });
+  b.setAttribute("aria-pressed", String(etape.optionnel === true));
+  return b;
+}
+
 /** Ajoute une sous-étape dans l'étape `chemin` (passe en édition si besoin). */
-async function ajouterSousEtape(chemin) {
+async function ajouterSousEtape(chemin, optionnel = false) {
   if (!enEdition()) {
     await fileTaches;
     if (!sujetCourant() || enEdition()) return;
@@ -947,7 +964,7 @@ async function ajouterSousEtape(chemin) {
   }
   const parent = trouverPartie(state.draft.etapes, chemin);
   if (!parent || chemin.length >= NIVEAUX_MAX) return;
-  parent.sousEtapes.push({ titre: "", blocs: [], sousEtapes: [] });
+  parent.sousEtapes.push({ titre: "", blocs: [], sousEtapes: [], ...(optionnel ? { optionnel: true } : {}) });
   focusApres = `${cleDe(chemin)}-s${parent.sousEtapes.length - 1}`;
   renderMain();
 }
@@ -1015,7 +1032,7 @@ function boutonColler(chemin, cls) {
 /** Rappel de l'étape copiée, avec « Coller à la fin » et « Oublier ». */
 function barreCopie() {
   const c = state.etapeCopiee;
-  if (!c) return null;
+  if (!c) return ""; // "" et pas null : Element.append(null) afficherait « null »
   return h("div", { class: "barre-copie" },
     icon("paste"),
     h("span", { class: "barre-copie-texte" }, "Étape copiée : ", h("b", { textContent: `« ${titreCopie()} »` }),
@@ -1257,19 +1274,19 @@ function editeurBlocs(blocs, cle, chemin) {
         oninput: (e) => { bloc.contenu = e.target.value; },
       })), cleBloc);
     }
-    const bascule = bouton({
-      ico: "bulb", label: "Astuce", cls: `ghost sm astuce-btn${bloc.facultatif ? " actif" : ""}`,
-      title: bloc.facultatif ? "Facultatif : cliquer pour le rendre obligatoire" : "Marquer comme astuce (facultatif)",
-      onclick: () => { if (bloc.facultatif) delete bloc.facultatif; else bloc.facultatif = true; renderMain(); },
-    });
-    bascule.setAttribute("aria-pressed", String(bloc.facultatif === true));
+    // Ancienne marque « facultatif » par bloc : on peut seulement la retirer (les astuces sont des sous-étapes optionnelles).
+    const bascule = bloc.facultatif ? bouton({
+      ico: "bulb", label: "Astuce", cls: "ghost sm astuce-btn actif",
+      title: "Ancienne astuce dans le bloc : cliquer pour la retirer (mets plutôt l'astuce dans une sous-étape optionnelle)",
+      onclick: () => { delete bloc.facultatif; renderMain(); },
+    }) : null;
     const tete = h("div", { class: "bloc-edit-head" });
     const el = h("div", { class: `bloc-edit${bloc.facultatif ? " facultatif" : ""}` }, tete, contenu);
     tete.append(
       poigneeBloc(el, chemin, j),
       h("span", { class: `chip chip-${bloc.type}` }, icon(type.ico, 12), type.nom),
       h("div", { class: "spacer" }),
-      bascule,
+      ...(bascule ? [bascule] : []),
       actions(blocs, j, { titre: "Supprimer ce bloc ?" }));
     cibleBloc(el, chemin, j);
     return el;
@@ -1316,6 +1333,7 @@ function editeurEtape(etape, chemin, liste) {
         oninput: (e) => { etape.titre = e.target.value; },
       }), cle),
       menuStatut(etape.statut, (v) => { if (v) etape.statut = v; else delete etape.statut; renderMain(); }),
+      basculeOptionnel(etape),
       boutonCopier(etape, chemin),
       seule ? null : actions(liste, chemin.at(-1), {
         titre: racine ? "Supprimer cette étape ?" : "Supprimer cette sous-étape ?",
@@ -1324,7 +1342,11 @@ function editeurEtape(etape, chemin, liste) {
     ...editeurBlocs(etape.blocs, cle, chemin),
     adders(etape.blocs, cle, chemin.length < NIVEAUX_MAX
       ? bouton({ ico: "sub", label: "Sous-étape", cls: "dashed sm", onclick: () => ajouterSousEtape(chemin) })
-      : null, boutonColler(chemin, "dashed sm")));
+      : null,
+    chemin.length < NIVEAUX_MAX
+      ? bouton({ ico: "bulb", label: "Astuce", cls: "dashed sm", title: "Ajouter une astuce : une sous-étape marquée « Optionnel »", onclick: () => ajouterSousEtape(chemin, true) })
+      : null,
+    boutonColler(chemin, "dashed sm")));
   if (etape.sousEtapes.length) {
     const ol = h("ol", { class: "sous-etapes" });
     etape.sousEtapes.forEach((se, k) => {
