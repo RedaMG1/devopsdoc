@@ -10,6 +10,7 @@ export const STATUTS = [
   { id: "encours", nom: "En cours" },
   { id: "fait", nom: "Fait" },
   { id: "bloque", nom: "Bloqué" },
+  { id: "alternative", nom: "Alternative" }, // une autre façon de faire
 ];
 const estStatut = (x) => STATUTS.some((s) => s.id === x);
 

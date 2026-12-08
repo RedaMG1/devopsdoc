@@ -165,7 +165,7 @@ test("normalizeEtapes : statut et blocs image", () => {
     blocs: [{ type: "image", src: "s/a.webp", legende: "Capture" }, { type: "image", src: "s/b.webp", legende: "" }],
     sousEtapes: [{ titre: "B", blocs: [], sousEtapes: [] }, { titre: "C", blocs: [], sousEtapes: [], statut: "bloque" }],
   }]);
-  assert.deepEqual(STATUTS.map((s) => s.id), ["afaire", "encours", "fait", "bloque"]);
+  assert.deepEqual(STATUTS.map((s) => s.id), ["afaire", "encours", "fait", "bloque", "alternative"]);
 });
 
 test("changerStatut : copie, statut vide = retiré, chemin invalide = inchangé", () => {
@@ -445,4 +445,9 @@ test("étape optionnelle : marquée dans le texte copié", () => {
 test("suivi : les étapes optionnelles (et leur contenu) ne comptent pas dans la progression", () => {
   const e = normalizeEtapes([{ titre: "A", sousEtapes: [{ titre: "Astuce", optionnel: true, sousEtapes: [{ titre: "x" }] }, { titre: "A2" }] }]);
   assert.deepEqual(progressionSuivi(e, { "0": true, "0.0": true }), { faites: 1, total: 2 });
+});
+
+test("statut « Alternative » : gardé par normalizeEtapes et changerStatut", () => {
+  assert.equal(normalizeEtapes([{ titre: "A", statut: "alternative" }])[0].statut, "alternative");
+  assert.equal(changerStatut(normalizeEtapes([{ titre: "A" }]), [0], "alternative")[0].statut, "alternative");
 });

@@ -441,6 +441,7 @@ select.statut:focus-visible { outline: 2px solid var(--accent); outline-offset: 
 .statut-encours { color: #6aa6ff; background: rgba(106, 166, 255, .14); border-color: rgba(106, 166, 255, .3); }
 .statut-fait { color: #4cc38a; background: rgba(76, 195, 138, .14); border-color: rgba(76, 195, 138, .3); }
 .statut-bloque { color: #f07178; background: rgba(240, 113, 120, .14); border-color: rgba(240, 113, 120, .3); }
+.statut-alternative { color: #b392f0; background: rgba(179, 146, 240, .14); border-color: rgba(179, 146, 240, .3); }
 .etape-head .statut { height: 30px; }
 .etape-head .statut-aucun { opacity: 1; }
 
