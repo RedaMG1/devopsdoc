@@ -152,6 +152,27 @@ export function contientSudo(text) {
   return SUDO.test(String(text ?? ""));
 }
 
+/**
+ * Noms à remplacer dans la doc : `nom-…` ou `ici-…` suivis d'un mot en minuscules
+ * (nom-appli, nom-cluster, nom-dossier, nom-namespace, ici-nom…), pas collés à une lettre avant.
+ * Dans `nom-cluster-worker`, seul `nom-cluster` est repéré.
+ */
+const VARIABLE = /(?<![A-Za-z0-9_])(?:nom|ici)-[a-z0-9]+/g;
+
+/** Découpe un texte en morceaux [{ texte, variable }] ; les morceaux mis bout à bout redonnent le texte. */
+export function decouperVariables(text) {
+  const t = String(text ?? "");
+  const morceaux = [];
+  let fin = 0;
+  for (const m of t.matchAll(VARIABLE)) {
+    if (m.index > fin) morceaux.push({ texte: t.slice(fin, m.index), variable: false });
+    morceaux.push({ texte: m[0], variable: true });
+    fin = m.index + m[0].length;
+  }
+  if (fin < t.length) morceaux.push({ texte: t.slice(fin), variable: false });
+  return morceaux;
+}
+
 /** Minuscules sans accents. */
 export function normalizeText(s) {
   return String(s ?? "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();

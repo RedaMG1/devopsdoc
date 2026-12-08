@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   normalizeEtapes, cleanCommand, normalizeText, searchNotes,
-  moveItem, buildExport, exportFilename, texteBloc, trouverPartie, NIVEAUX_MAX, compterTaches, compterCommandes, basculerTache, changerStatut, STATUTS, grouperBlocs, cleEtape, cleTache, normalizeCoches, basculerCoche, progressionSuivi, normalizeIcone, retirerSudo, contientSudo, deplacerBloc, arbreSujets, ancetresSujet,
+  moveItem, buildExport, exportFilename, texteBloc, trouverPartie, NIVEAUX_MAX, compterTaches, compterCommandes, basculerTache, changerStatut, STATUTS, grouperBlocs, cleEtape, cleTache, normalizeCoches, basculerCoche, progressionSuivi, normalizeIcone, retirerSudo, contientSudo, deplacerBloc, arbreSujets, ancetresSujet, decouperVariables,
 } from "../js/model.js";
 
 test("normalizeEtapes : entrées invalides", () => {
@@ -344,4 +344,23 @@ test("buildExport : sous-sujets imbriqués", () => {
   assert.equal(out.domaines[0].sujets.length, 1);
   assert.equal(out.domaines[0].sujets[0].titre, "A");
   assert.deepEqual(out.domaines[0].sujets[0].sous_sujets.map((s) => s.titre), ["B"]);
+});
+
+// ---------- Noms à remplacer (nom-appli, nom-cluster…) ----------
+const segs = (t) => decouperVariables(t).map((s) => (s.variable ? `[${s.texte}]` : s.texte)).join("");
+
+test("decouperVariables : repère les noms à remplacer", () => {
+  assert.equal(segs("kubectl get svc nom-appli -n nom-namespace"), "kubectl get svc [nom-appli] -n [nom-namespace]");
+  assert.equal(segs("kubectl config use-context kind-nom-cluster"), "kubectl config use-context kind-[nom-cluster]");
+  assert.equal(segs("kubectl label nodes nom-cluster-worker nom-cluster-worker2"), "kubectl label nodes [nom-cluster]-worker [nom-cluster]-worker2");
+  assert.equal(segs("image: nom-appli:v1\ncd /home/it_rha/nom-dossier/nom-appli"), "image: [nom-appli]:v1\ncd /home/it_rha/[nom-dossier]/[nom-appli]");
+  assert.equal(segs("kind create cluster --name ici-nom"), "kind create cluster --name [ici-nom]");
+});
+
+test("decouperVariables : laisse le reste intact", () => {
+  assert.equal(segs("prenom-x renom-y nom- nom"), "prenom-x renom-y nom- nom");
+  assert.equal(segs("Nom-Appli"), "Nom-Appli");
+  assert.deepEqual(decouperVariables(""), []);
+  assert.deepEqual(decouperVariables("ls -la"), [{ texte: "ls -la", variable: false }]);
+  assert.equal(decouperVariables("a nom-x b").map((s) => s.texte).join(""), "a nom-x b"); // texte reconstitué à l'identique
 });

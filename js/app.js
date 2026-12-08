@@ -2,7 +2,7 @@
 import {
   normalizeEtapes, cleanCommand, searchNotes, moveItem, buildExport, exportFilename,
   compterTaches, compterCommandes, basculerTache, grouperBlocs, changerStatut, trouverPartie, NIVEAUX_MAX, STATUTS,
-  cleEtape, cleTache, normalizeCoches, basculerCoche, progressionSuivi, normalizeIcone, retirerSudo, contientSudo, deplacerBloc, arbreSujets, ancetresSujet,
+  cleEtape, cleTache, normalizeCoches, basculerCoche, progressionSuivi, normalizeIcone, retirerSudo, contientSudo, deplacerBloc, arbreSujets, ancetresSujet, decouperVariables,
 } from "./model.js";
 import {
   loadAll, createDomaine, updateDomaine, deleteDomaine, createSujet, saveSujet, deleteSujet, uploadImage, imageUrl,
@@ -538,6 +538,13 @@ function renderTaches(bloc, chemin, suivi = null) {
     bloc.items.length ? liste : h("div", { class: "empty", textContent: "Checklist vide." }));
 }
 
+/** Texte dont les noms à remplacer (nom-appli, nom-cluster…) sont mis en couleur. */
+function avecVariables(texte) {
+  return decouperVariables(texte).map((m) => (m.variable
+    ? h("span", { class: "var", title: "À remplacer par ton propre nom", textContent: m.texte })
+    : m.texte));
+}
+
 function renderBloc(bloc, chemin, suivi = null) {
   if (bloc.type === "taches") return renderTaches(bloc, chemin, suivi);
   if (bloc.type === "commande") {
@@ -563,7 +570,7 @@ function renderBloc(bloc, chemin, suivi = null) {
       h("div", { class: "cmd-head" },
         h("div", { class: "cmd-label" }, h("span", { class: "dots" }, h("i"), h("i"), h("i")), icon("terminal", 13), "shell"),
         copier),
-      h("pre", {}, h("code", { textContent: texte })));
+      h("pre", {}, h("code", {}, ...avecVariables(texte))));
   }
   if (bloc.type === "image") {
     const url = imageUrl(bloc.src);
@@ -574,7 +581,7 @@ function renderBloc(bloc, chemin, suivi = null) {
         bouton({ ico: "expand", title: "Voir l'image en plein écran", cls: "sm image-fs", onclick: () => agrandir(url, bloc.legende, true) })),
       bloc.legende ? h("figcaption", { textContent: bloc.legende }) : null);
   }
-  return h("div", { class: "bloc texte", textContent: bloc.contenu });
+  return h("div", { class: "bloc texte" }, ...avecVariables(bloc.contenu));
 }
 
 /** Cadre d'une astuce : contenu facultatif, hors du déroulé obligatoire. */
@@ -664,7 +671,7 @@ function etapeLecture(etape, chemin) {
   const enCours = enEdition();
   const corps = h("div", { class: racine ? "etape-body" : "sous-body" },
     h("div", { class: "titre-row" },
-      h(racine ? "h3" : "h4", { textContent: etape.titre || (racine ? `Étape ${numero}` : `Sous-étape ${numero}`) }),
+      h(racine ? "h3" : "h4", {}, ...avecVariables(etape.titre || (racine ? `Étape ${numero}` : `Sous-étape ${numero}`))),
       enCours ? pastilleStatut(etape.statut) : menuStatut(etape.statut, (v) => changerStatutLecture(chemin, v), lectureSeule()),
       !enCours && chemin.length < NIVEAUX_MAX
         ? bouton({ ico: "sub", label: "Sous-étape", cls: "ghost sm add-sub", title: `Ajouter une sous-étape dans ${numero}`, onclick: () => ajouterSousEtape(chemin), edit: true })
@@ -771,7 +778,7 @@ function etapeSuivi(etape, chemin, suivi) {
   cb.addEventListener("change", () => basculerSuivi(suivi, cle));
   const corps = h("div", { class: `${racine ? "etape-body" : "sous-body"}${fait ? " validee" : ""}` },
     h("label", { class: "titre-row suivi-case" }, cb,
-      h(racine ? "h3" : "h4", { textContent: etape.titre || (racine ? `Étape ${numero}` : `Sous-étape ${numero}`) })),
+      h(racine ? "h3" : "h4", {}, ...avecVariables(etape.titre || (racine ? `Étape ${numero}` : `Sous-étape ${numero}`)))),
     ...grouperBlocs(etape.blocs).flatMap((g) => {
       const rendus = g.blocs.map(({ bloc, index }) => renderBloc(bloc, { chemin, bloc: index }, suivi));
       return g.facultatif ? [renderAstuce(rendus)] : rendus;
