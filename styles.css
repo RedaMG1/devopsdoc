@@ -722,3 +722,5 @@ h3 .var, h4 .var { --var: color-mix(in srgb, var(--danger) 85%, var(--text)); fo
 .adapter-ligne code.barre { text-decoration: line-through; opacity: .6; }
 .adapter-ligne > svg { color: var(--faint); }
 .adapter-ligne input { width: 100%; height: 30px; font-family: var(--mono); font-size: 13px; }
+.btn.add-sub.adapter-btn.actif { opacity: 1; }
+.adapter.adapter-etape { margin: 0 0 12px; }

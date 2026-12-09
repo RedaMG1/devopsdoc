@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   normalizeEtapes, cleanCommand, normalizeText, searchNotes,
-  moveItem, buildExport, exportFilename, texteBloc, trouverPartie, NIVEAUX_MAX, compterTaches, compterCommandes, basculerTache, changerStatut, STATUTS, grouperBlocs, cleEtape, cleTache, normalizeCoches, basculerCoche, progressionSuivi, normalizeIcone, retirerSudo, contientSudo, deplacerBloc, arbreSujets, ancetresSujet, decouperVariables, profondeurEtape, texteEtape, variablesEtapes, adapterTexte,
+  moveItem, buildExport, exportFilename, texteBloc, trouverPartie, NIVEAUX_MAX, compterTaches, compterCommandes, basculerTache, changerStatut, STATUTS, grouperBlocs, cleEtape, cleTache, normalizeCoches, basculerCoche, progressionSuivi, normalizeIcone, retirerSudo, contientSudo, deplacerBloc, arbreSujets, ancetresSujet, decouperVariables, profondeurEtape, texteEtape, variablesEtapes, adapterTexte, valeursAdaptation,
 } from "../js/model.js";
 
 test("normalizeEtapes : entrées invalides", () => {
@@ -469,4 +469,14 @@ test("adapterTexte : remplace seulement les noms qui ont une valeur (espaces ret
   assert.equal(adapterTexte("docker exec nom-cluster-control-plane", { "nom-cluster": "dev" }), "docker exec dev-control-plane");
   assert.equal(adapterTexte("rien à changer", v), "rien à changer");
   assert.equal(adapterTexte("nom-appli", {}), "nom-appli");
+});
+
+test("valeursAdaptation : sujet, puis étapes parentes, puis l'étape (la plus proche gagne)", () => {
+  const a = { "": { "nom-appli": "web", "nom-cluster": "dev" }, "0": { "nom-appli": "api" }, "0.1": { "nom-cluster": "prod" }, "1": { "nom-dossier": "x" } };
+  assert.deepEqual(valeursAdaptation(a, []), { "nom-appli": "web", "nom-cluster": "dev" });
+  assert.deepEqual(valeursAdaptation(a, [0]), { "nom-appli": "api", "nom-cluster": "dev" });
+  assert.deepEqual(valeursAdaptation(a, [0, 1]), { "nom-appli": "api", "nom-cluster": "prod" });
+  assert.deepEqual(valeursAdaptation(a, [0, 1, 2]), { "nom-appli": "api", "nom-cluster": "prod" });
+  assert.deepEqual(valeursAdaptation(a, [2]), { "nom-appli": "web", "nom-cluster": "dev" });
+  assert.deepEqual(valeursAdaptation(undefined, [0]), {});
 });

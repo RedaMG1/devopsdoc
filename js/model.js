@@ -224,6 +224,16 @@ export function adapterTexte(text, valeurs) {
   return decouperVariables(text).map((m) => (m.variable && valeurs[m.texte]?.trim() ? valeurs[m.texte].trim() : m.texte)).join("");
 }
 
+/**
+ * Valeurs « Adapter » qui s'appliquent à l'étape `chemin` ([] = tout le sujet).
+ * adaptations = { "": valeurs du sujet, "0": valeurs de l'étape 1, "0.1": valeurs de la 1.2… } ; la plus proche gagne.
+ */
+export function valeursAdaptation(adaptations, chemin = []) {
+  const res = { ...(adaptations?.[""] ?? {}) };
+  for (let k = 1; k <= chemin.length; k++) Object.assign(res, adaptations?.[cleEtape(chemin.slice(0, k))] ?? {});
+  return res;
+}
+
 /** Minuscules sans accents. */
 export function normalizeText(s) {
   return String(s ?? "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
