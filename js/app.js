@@ -2,7 +2,7 @@
 import {
   normalizeEtapes, cleanCommand, searchNotes, moveItem, buildExport, exportFilename,
   compterTaches, compterCommandes, basculerTache, grouperBlocs, changerStatut, trouverPartie, NIVEAUX_MAX, STATUTS,
-  cleEtape, cleTache, normalizeCoches, basculerCoche, progressionSuivi, normalizeIcone, retirerSudo, contientSudo, deplacerBloc, arbreSujets, ancetresSujet, decouperVariables, profondeurEtape, texteEtape,
+  cleEtape, cleTache, normalizeCoches, basculerCoche, progressionSuivi, normalizeIcone, retirerSudo, contientSudo, deplacerBloc, arbreSujets, ancetresSujet, decouperVariables, profondeurEtape, texteEtape, variablesEtapes, adapterTexte,
 } from "./model.js";
 import {
   loadAll, createDomaine, updateDomaine, deleteDomaine, createSujet, saveSujet, deleteSujet, uploadImage, imageUrl,
@@ -27,6 +27,8 @@ const state = {
   echecChargement: false,
   pret: false, // premier chargement terminé (évite d'afficher l'accueil vide trop tôt)
   sansSudo: false, // commandes affichées et copiées sans `sudo` (en mémoire seulement : remis à zéro au rechargement)
+  adaptations: {}, // { [sujetId]: { "nom-appli": "web", … } } : noms remplacés à l'affichage et à la copie (en mémoire seulement)
+  adapterOuvert: false, // panneau « Adapter » affiché
   etapeCopiee: null, // { etape, sujet } : étape copiée (blocs et sous-étapes compris), prête à coller — en mémoire seulement
 };
 
@@ -572,11 +574,70 @@ function optionsSujets(exclure) {
   return groupes;
 }
 
-/** Texte dont les noms à remplacer (nom-appli, nom-cluster…) sont mis en couleur. */
+/** Valeurs choisies avec « Adapter » pour le sujet affiché. */
+const valeursAdaptees = () => state.adaptations[state.courant] ?? {};
+
+/** Texte dont les noms à remplacer (nom-appli, nom-cluster…) sont mis en couleur, ou remplacés par la valeur choisie avec « Adapter ». */
 function avecVariables(texte) {
-  return decouperVariables(texte).map((m) => (m.variable
-    ? h("span", { class: "var", title: "À remplacer par ton propre nom", textContent: m.texte })
-    : m.texte));
+  const valeurs = valeursAdaptees();
+  return decouperVariables(texte).map((m) => {
+    if (!m.variable) return m.texte;
+    const v = valeurs[m.texte]?.trim();
+    return v
+      ? h("span", { class: "var adaptee", title: `Adapté : ${m.texte} → ${v}`, textContent: v })
+      : h("span", { class: "var", title: "À remplacer par ton propre nom (bouton « Adapter »)", textContent: m.texte });
+  });
+}
+
+/** Bouton « Adapter » : ouvre la liste des noms à remplacer du sujet. */
+function boutonAdapter(nb) {
+  const b = bouton({
+    ico: "sliders", label: nb ? `Adapter (${nb})` : "Adapter", cls: `ghost adapter-btn${state.adapterOuvert || nb ? " actif" : ""}`,
+    title: "Remplacer les noms en rouge (nom-appli, mon-dossier…) par les tiens dans les commandes",
+    onclick: () => { state.adapterOuvert = !state.adapterOuvert; renderMain(); },
+  });
+  b.setAttribute("aria-expanded", String(state.adapterOuvert));
+  return b;
+}
+
+function reinitialiserAdaptation() {
+  delete state.adaptations[state.courant];
+  renderMain();
+}
+
+/** Change la valeur d'un nom, re-rend la page et remet le curseur dans le champ. */
+function majAdaptation(variable, champ) {
+  const valeurs = { ...valeursAdaptees() };
+  if (champ.value.trim()) valeurs[variable] = champ.value; else delete valeurs[variable];
+  state.adaptations[state.courant] = valeurs;
+  const { selectionStart: debut, selectionEnd: fin } = champ;
+  const cle = champ.dataset.cle;
+  renderMain();
+  const nouveau = $("content").querySelector(`[data-cle="${cle}"]`);
+  if (nouveau) { nouveau.focus({ preventScroll: true }); nouveau.setSelectionRange(debut, fin); }
+}
+
+/** Panneau « Adapter » : un champ par nom à remplacer, et « Réinitialiser ». */
+function panneauAdapter(variables) {
+  const valeurs = valeursAdaptees();
+  const nb = Object.keys(valeurs).length;
+  return h("section", { class: "adapter" },
+    h("div", { class: "adapter-head" },
+      icon("sliders", 15),
+      h("strong", { textContent: "Adapter à ton projet" }),
+      h("span", { class: "adapter-aide", textContent: "Les commandes affichées et copiées utilisent tes noms. La doc enregistrée ne change pas." }),
+      h("div", { class: "spacer" }),
+      (() => { const r = bouton({ ico: "refresh", label: "Réinitialiser", cls: "ghost sm", title: "Remettre les noms d'origine", onclick: reinitialiserAdaptation }); r.disabled = !nb; return r; })(),
+      bouton({ ico: "x", cls: "ghost sm", title: "Fermer", onclick: () => { state.adapterOuvert = false; renderMain(); } })),
+    h("div", { class: "adapter-liste" }, ...variables.map((v, i) => {
+      const champ = h("input", {
+        type: "text", value: valeurs[v] ?? "", placeholder: "ta valeur", spellcheck: false, autocomplete: "off",
+        oninput: (e) => majAdaptation(v, e.target),
+      });
+      champ.dataset.cle = `adapter-${i}`;
+      champ.setAttribute("aria-label", `Remplacer ${v} par`);
+      return h("label", { class: "adapter-ligne" }, h("code", { class: `var${valeurs[v]?.trim() ? " barre" : ""}`, textContent: v }), icon("chevron", 14), champ);
+    })));
 }
 
 function renderBloc(bloc, chemin, suivi = null) {
@@ -587,7 +648,7 @@ function renderBloc(bloc, chemin, suivi = null) {
     const copier = h("button", { type: "button", class: "copy", title: "Copier la commande" }, icon("copy", 14), libelle);
     copier.addEventListener("click", async () => {
       try {
-        await navigator.clipboard.writeText(cleanCommand(texte));
+        await navigator.clipboard.writeText(cleanCommand(adapterTexte(texte, valeursAdaptees())));
         copier.classList.add("copied");
         copier.firstChild.replaceWith(icon("check", 14));
         libelle.textContent = "Copié";
@@ -647,6 +708,8 @@ function enTeteSujet(sujet, etapes) {
   }, icone ?? icon("plus", 16));
   boutonIcone.setAttribute("aria-label", boutonIcone.title);
   const nbSuivis = suivisDe(sujet.id).length;
+  const variables = enCours ? [] : variablesEtapes(etapes);
+  const nbAdaptes = variables.filter((v) => valeursAdaptees()[v]?.trim()).length;
   const onglet = (vue, ico, label) => {
     const actif = vue === "doc" ? doc : !doc;
     const b = bouton({ ico, label, cls: `onglet${actif ? " actif" : ""}`, onclick: () => changerVue(vue) });
@@ -658,6 +721,8 @@ function enTeteSujet(sujet, etapes) {
     h("div", { class: "head-row" },
       h("div", { class: "titre-sujet" }, boutonIcone, h("h1", { textContent: sujet.titre })),
       h("div", { class: "toolbar" },
+        variables.length ? boutonAdapter(nbAdaptes) : null,
+        nbAdaptes ? bouton({ ico: "refresh", label: "Reset", cls: "ghost", title: "Remettre les noms d'origine (nom-appli, mon-dossier…)", onclick: reinitialiserAdaptation }) : null,
         aDesSudo(etapes) ? boutonSudo() : null,
         boutonPleinEcran(),
         enCours || !doc ? null : bouton({ ico: "sub", label: "Sous-sujet", cls: "ghost", title: "Créer un sous-sujet de ce sujet", onclick: () => actionNouveauSujet(domaineDe(sujet), sujet), edit: true }),
@@ -669,6 +734,7 @@ function enTeteSujet(sujet, etapes) {
       taches.total && doc ? h("span", { class: "meta-taches", textContent: texteTaches(taches) }) : null,
       modifieLe ? sep() : null,
       modifieLe ? h("span", { textContent: `modifié le ${modifieLe}` }) : null),
+    state.adapterOuvert && variables.length ? panneauAdapter(variables) : null,
     enCours ? null : h("nav", { class: "onglets" },
       onglet("doc", "file", "Documentation"),
       onglet("suivis", "check", nbSuivis ? `Suivis (${nbSuivis})` : "Suivis")));

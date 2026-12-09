@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   normalizeEtapes, cleanCommand, normalizeText, searchNotes,
-  moveItem, buildExport, exportFilename, texteBloc, trouverPartie, NIVEAUX_MAX, compterTaches, compterCommandes, basculerTache, changerStatut, STATUTS, grouperBlocs, cleEtape, cleTache, normalizeCoches, basculerCoche, progressionSuivi, normalizeIcone, retirerSudo, contientSudo, deplacerBloc, arbreSujets, ancetresSujet, decouperVariables, profondeurEtape, texteEtape,
+  moveItem, buildExport, exportFilename, texteBloc, trouverPartie, NIVEAUX_MAX, compterTaches, compterCommandes, basculerTache, changerStatut, STATUTS, grouperBlocs, cleEtape, cleTache, normalizeCoches, basculerCoche, progressionSuivi, normalizeIcone, retirerSudo, contientSudo, deplacerBloc, arbreSujets, ancetresSujet, decouperVariables, profondeurEtape, texteEtape, variablesEtapes, adapterTexte,
 } from "../js/model.js";
 
 test("normalizeEtapes : entrées invalides", () => {
@@ -450,4 +450,23 @@ test("suivi : les étapes optionnelles (et leur contenu) ne comptent pas dans la
 test("statut « Alternative » : gardé par normalizeEtapes et changerStatut", () => {
   assert.equal(normalizeEtapes([{ titre: "A", statut: "alternative" }])[0].statut, "alternative");
   assert.equal(changerStatut(normalizeEtapes([{ titre: "A" }]), [0], "alternative")[0].statut, "alternative");
+});
+
+test("variablesEtapes : noms à remplacer du sujet, sans doublon, dans l'ordre d'apparition", () => {
+  const e = normalizeEtapes([
+    { titre: "Créer nom-cluster", blocs: [{ type: "commande", contenu: "kind create cluster --name nom-cluster\ncd /home/mon-dossier" }],
+      sousEtapes: [{ titre: "B", blocs: [{ type: "texte", contenu: "Connecte-toi avec <utilisateur> sur nom-appli" }] }] },
+    { titre: "C", blocs: [{ type: "commande", contenu: "kubectl get pods -n nom-namespace -l app=nom-appli" }, { type: "taches", items: [{ texte: "nom-ignore", fait: false }] }] },
+  ]);
+  assert.deepEqual(variablesEtapes(e), ["nom-cluster", "mon-dossier", "<utilisateur>", "nom-appli", "nom-namespace"]);
+  assert.deepEqual(variablesEtapes([]), []);
+});
+
+test("adapterTexte : remplace seulement les noms qui ont une valeur (espaces retirés)", () => {
+  const v = { "nom-appli": " web ", "nom-cluster": "", "<utilisateur>": "reda" };
+  assert.equal(adapterTexte("kubectl get deploy nom-appli --context kind-nom-cluster", v), "kubectl get deploy web --context kind-nom-cluster");
+  assert.equal(adapterTexte("ssh <utilisateur>@10.0.0.1 && echo nom-appli-v2", v), "ssh reda@10.0.0.1 && echo web-v2");
+  assert.equal(adapterTexte("docker exec nom-cluster-control-plane", { "nom-cluster": "dev" }), "docker exec dev-control-plane");
+  assert.equal(adapterTexte("rien à changer", v), "rien à changer");
+  assert.equal(adapterTexte("nom-appli", {}), "nom-appli");
 });

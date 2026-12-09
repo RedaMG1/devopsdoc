@@ -204,6 +204,26 @@ export function decouperVariables(text) {
   return morceaux;
 }
 
+/** Noms à remplacer d'un sujet (titres, textes et commandes), sans doublon, dans l'ordre d'apparition. */
+export function variablesEtapes(etapes) {
+  const vus = new Set();
+  const ajouter = (t) => { for (const m of decouperVariables(t)) if (m.variable) vus.add(m.texte); };
+  const parcourir = (liste) => {
+    for (const e of liste) {
+      ajouter(e.titre);
+      for (const b of e.blocs) if (b.type === "texte" || b.type === "commande") ajouter(b.contenu);
+      parcourir(e.sousEtapes);
+    }
+  };
+  parcourir(etapes);
+  return [...vus];
+}
+
+/** Remplace les noms à remplacer qui ont une valeur (valeurs : { "nom-appli": "web" }). */
+export function adapterTexte(text, valeurs) {
+  return decouperVariables(text).map((m) => (m.variable && valeurs[m.texte]?.trim() ? valeurs[m.texte].trim() : m.texte)).join("");
+}
+
 /** Minuscules sans accents. */
 export function normalizeText(s) {
   return String(s ?? "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();

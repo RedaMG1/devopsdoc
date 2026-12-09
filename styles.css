@@ -253,9 +253,9 @@ kbd {
 .page-head { margin-bottom: 28px; }
 .crumb { display: flex; align-items: center; gap: 6px; color: var(--muted); font-size: 13px; font-weight: 500; margin-bottom: 8px; }
 .crumb .ico { color: var(--accent); }
-.head-row { display: flex; align-items: flex-start; gap: 16px; }
+.head-row { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 10px 16px; }
 .head-row h1 { margin: 0; font-size: 28px; line-height: 1.2; letter-spacing: -.02em; flex: 1; min-width: 0; }
-.toolbar { display: flex; gap: 6px; flex: none; }
+.toolbar { display: flex; flex-wrap: wrap; gap: 6px; flex: 0 1 auto; margin-left: auto; }
 .meta { color: var(--faint); font-size: 13px; margin-top: 8px; display: flex; gap: 8px; }
 
 /* Étapes : frise numérotée */
@@ -530,7 +530,7 @@ body.plein-ecran .main-inner { max-width: 1200px; }
   flex: none; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 999px; display: grid; place-items: center;
   font: 600 11px/1 var(--mono); color: var(--accent); background: var(--accent-soft);
 }
-.titre-sujet { display: flex; align-items: center; gap: 10px; flex: 1; min-width: 0; }
+.titre-sujet { display: flex; align-items: center; gap: 10px; flex: 1 1 280px; min-width: 0; }
 .icone-sujet {
   flex: none; width: 40px; height: 40px; border-radius: 10px; display: grid; place-items: center;
   font-size: 24px; line-height: 1; border: 1px solid transparent; background: transparent; color: var(--faint);
@@ -703,3 +703,22 @@ h3 .var, h4 .var { --var: color-mix(in srgb, var(--danger) 85%, var(--text)); fo
   color: var(--warn-fg); background: var(--warn-bg);
   font-size: 11.5px; font-weight: 600; letter-spacing: .01em;
 }
+
+/* Adapter : remplacer les noms en rouge par les siens (affichage et copie seulement) */
+.adapter-btn.actif { color: var(--accent); background: var(--accent-soft); }
+.var.adaptee { --var: #4cc38a; }
+.bloc.texte .var.adaptee, h3 .var.adaptee, h4 .var.adaptee { --var: color-mix(in srgb, #2f9e6a 80%, var(--text)); }
+.adapter {
+  margin: 14px 0 4px; padding: 12px 14px; border: 1px solid var(--line-2); border-radius: var(--radius);
+  background: var(--panel);
+}
+.adapter-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin-bottom: 10px; }
+.adapter-head > svg { color: var(--accent); }
+.adapter-head .spacer { flex: 1; }
+.adapter-aide { color: var(--muted); font-size: 12.5px; }
+.adapter-liste { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 8px 18px; }
+.adapter-ligne { display: grid; grid-template-columns: minmax(110px, auto) 14px 1fr; align-items: center; gap: 8px; }
+.adapter-ligne code { justify-self: start; font-family: var(--mono); font-size: 12.5px; white-space: nowrap; }
+.adapter-ligne code.barre { text-decoration: line-through; opacity: .6; }
+.adapter-ligne > svg { color: var(--faint); }
+.adapter-ligne input { width: 100%; height: 30px; font-family: var(--mono); font-size: 13px; }
