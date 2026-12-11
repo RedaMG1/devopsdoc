@@ -724,3 +724,13 @@ h3 .var, h4 .var { --var: color-mix(in srgb, var(--danger) 85%, var(--text)); fo
 .adapter-ligne input { width: 100%; height: 30px; font-family: var(--mono); font-size: 13px; }
 .btn.add-sub.adapter-btn.actif { opacity: 1; }
 .adapter.adapter-etape { margin: 0 0 12px; }
+
+/* Glisser-déposer des sujets dans l'arbre */
+.sujet-row[draggable="true"] { cursor: grab; }
+.sujet-row.glisse { opacity: .45; }
+.sujet-row.drop-avant::before, .sujet-row.drop-apres::after {
+  content: ""; position: absolute; left: 6px; right: 6px; height: 2px; border-radius: 2px; background: var(--accent); pointer-events: none;
+}
+.sujet-row.drop-avant::before { top: -1px; }
+.sujet-row.drop-apres::after { bottom: -1px; }
+.sujet-row.drop-dans, .domaine-row.drop-dans { outline: 2px dashed var(--accent); outline-offset: -2px; background: var(--accent-soft); }

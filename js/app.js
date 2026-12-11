@@ -2,11 +2,11 @@
 import {
   normalizeEtapes, cleanCommand, searchNotes, moveItem, buildExport, exportFilename,
   compterTaches, compterCommandes, basculerTache, grouperBlocs, changerStatut, trouverPartie, NIVEAUX_MAX, STATUTS,
-  cleEtape, cleTache, normalizeCoches, basculerCoche, progressionSuivi, normalizeIcone, retirerSudo, contientSudo, deplacerBloc, arbreSujets, ancetresSujet, decouperVariables, profondeurEtape, texteEtape, variablesEtapes, adapterTexte, valeursAdaptation,
+  cleEtape, cleTache, normalizeCoches, basculerCoche, progressionSuivi, normalizeIcone, retirerSudo, contientSudo, deplacerBloc, arbreSujets, ancetresSujet, decouperVariables, profondeurEtape, texteEtape, variablesEtapes, adapterTexte, valeursAdaptation, deplacerSujet,
 } from "./model.js";
 import {
   loadAll, createDomaine, updateDomaine, deleteDomaine, createSujet, saveSujet, deleteSujet, uploadImage, imageUrl,
-  setIconeSujet, remonterSousSujets, createSuivi, saveCoches, renameSuivi, deleteSuivi,
+  setIconeSujet, remonterSousSujets, deplacerSujets, createSuivi, saveCoches, renameSuivi, deleteSuivi,
 } from "./store.js";
 import { h, icon } from "./dom.js";
 import { demanderTexte, demanderNomIcone, confirmer } from "./dialog.js";
@@ -228,8 +228,7 @@ function renderTree() {
   for (const d of [...state.domaines].sort(parPos)) {
     const ouvert = state.ouverts.has(d.id);
     const sujets = state.sujets.filter((s) => s.domaine_id === d.id).sort(parPos);
-    tree.append(
-      h("div", { class: `domaine-row${ouvert ? " open" : ""}` },
+    const ligneDomaine = h("div", { class: `domaine-row${ouvert ? " open" : ""}` },
         h("button", {
           type: "button", class: "domaine-toggle", title: d.nom,
           onclick: () => {
@@ -242,9 +241,9 @@ function renderTree() {
         h("div", { class: "row-actions" },
           bouton({ ico: "plus", onclick: () => actionNouveauSujet(d), title: "Ajouter un sujet", edit: true }),
           bouton({ ico: "pencil", onclick: () => actionModifierDomaine(d), title: "Modifier le domaine (nom, icône)", edit: true }),
-          bouton({ ico: "trash", onclick: () => actionSupprimerDomaine(d), title: "Supprimer le domaine", cls: "danger", edit: true })),
-      ),
-    );
+          bouton({ ico: "trash", onclick: () => actionSupprimerDomaine(d), title: "Supprimer le domaine", cls: "danger", edit: true })));
+    cibleDomaine(ligneDomaine, d);
+    tree.append(ligneDomaine);
     if (!ouvert) continue;
     const liste = h("div", { class: "sujets" });
     if (!sujets.length) liste.append(h("div", { class: "empty", textContent: "Aucun sujet." }));
@@ -280,10 +279,106 @@ function lignesSujet(d, { sujet: s, enfants }) {
     }, iconeOu(s.icone, "file", 14), h("span", { class: "sujet-titre", textContent: s.titre }), badge),
     h("div", { class: "row-actions" },
       bouton({ ico: "plus", onclick: () => actionNouveauSujet(d, s), title: "Ajouter un sous-sujet", edit: true })));
+  glisserSujet(ligne, s);
   if (!ouvert) return [ligne];
   const sous = h("div", { class: "sous-sujets" });
   for (const n of enfants) sous.append(...lignesSujet(d, n));
   return [ligne, sous];
+}
+
+// ---------- Glisser-déposer des sujets dans l'arbre ----------
+
+let sujetGlisse = null; // id du sujet en cours de déplacement
+const peutGlisserSujet = () => !enEdition() && !lectureSeule();
+
+function effacerMarquesSujet() {
+  document.querySelectorAll(".drop-avant, .drop-apres, .drop-dans").forEach((el) => el.classList.remove("drop-avant", "drop-apres", "drop-dans"));
+}
+
+/** Où déposer sur la ligne d'un sujet : haut = avant, bas = après, milieu = dedans (sous-sujet). */
+function zoneDepot(e, ligne) {
+  const r = ligne.getBoundingClientRect();
+  const y = (e.clientY - r.top) / r.height;
+  return y < 0.3 ? "avant" : y > 0.7 ? "apres" : "dans";
+}
+
+/** Ligne de sujet : on peut la glisser, et déposer un autre sujet avant, après ou dedans. */
+function glisserSujet(ligne, s) {
+  if (!peutGlisserSujet()) return;
+  ligne.draggable = true;
+  ligne.title = "Glisser pour déplacer (haut / bas : avant / après ; milieu : en sous-sujet)";
+  ligne.addEventListener("dragstart", (e) => {
+    sujetGlisse = s.id;
+    e.dataTransfer.effectAllowed = "move";
+    e.dataTransfer.setData("text/plain", s.titre);
+    ligne.classList.add("glisse");
+    document.body.classList.add("glisse-sujet");
+  });
+  ligne.addEventListener("dragend", () => {
+    sujetGlisse = null;
+    ligne.classList.remove("glisse");
+    document.body.classList.remove("glisse-sujet");
+    effacerMarquesSujet();
+  });
+  ligne.addEventListener("dragover", (e) => {
+    if (!sujetGlisse || sujetGlisse === s.id) return;
+    e.preventDefault();
+    e.dataTransfer.dropEffect = "move";
+    const zone = zoneDepot(e, ligne);
+    if (!ligne.classList.contains(`drop-${zone}`)) { effacerMarquesSujet(); ligne.classList.add(`drop-${zone}`); }
+  });
+  ligne.addEventListener("dragleave", (e) => { if (!ligne.contains(e.relatedTarget)) ligne.classList.remove("drop-avant", "drop-apres", "drop-dans"); });
+  ligne.addEventListener("drop", (e) => {
+    if (!sujetGlisse || sujetGlisse === s.id) return;
+    e.preventDefault();
+    const zone = zoneDepot(e, ligne);
+    const id = sujetGlisse;
+    const parentId = s.parent_id ?? null;
+    if (zone === "dans") { state.ouverts.add(s.id); deposerSujet(id, { domaineId: s.domaine_id, parentId: s.id, avant: null }); return; }
+    let avant = s.id;
+    if (zone === "apres") {
+      const freres = state.sujets.filter((x) => x.id !== id && x.domaine_id === s.domaine_id && (x.parent_id ?? null) === parentId).sort(parPos);
+      avant = freres[freres.findIndex((x) => x.id === s.id) + 1]?.id ?? null;
+    }
+    deposerSujet(id, { domaineId: s.domaine_id, parentId, avant });
+  });
+}
+
+/** Ligne de domaine : y déposer un sujet le met à la fin des sujets de ce domaine. */
+function cibleDomaine(ligne, d) {
+  if (!peutGlisserSujet()) return;
+  ligne.addEventListener("dragover", (e) => {
+    if (!sujetGlisse) return;
+    e.preventDefault();
+    if (!ligne.classList.contains("drop-dans")) { effacerMarquesSujet(); ligne.classList.add("drop-dans"); }
+  });
+  ligne.addEventListener("dragleave", (e) => { if (!ligne.contains(e.relatedTarget)) ligne.classList.remove("drop-dans"); });
+  ligne.addEventListener("drop", (e) => {
+    if (!sujetGlisse) return;
+    e.preventDefault();
+    state.ouverts.add(d.id);
+    deposerSujet(sujetGlisse, { domaineId: d.id, parentId: null, avant: null });
+  });
+}
+
+/** Applique le déplacement tout de suite à l'écran, puis l'enregistre (retour en arrière si l'enregistrement échoue). */
+async function deposerSujet(id, cible) {
+  effacerMarquesSujet();
+  if (enEdition()) { message("Enregistre ou annule la modification en cours avant de déplacer un sujet."); return; }
+  const changements = deplacerSujet(state.sujets, id, cible);
+  if (changements === null) { message("Impossible : un sujet ne peut pas aller dans lui-même ni dans un de ses sous-sujets."); return; }
+  if (!changements.length) return;
+  const avant = state.sujets;
+  const parId = new Map(changements.map(({ id: cid, ...champs }) => [cid, champs]));
+  state.sujets = state.sujets.map((x) => (parId.has(x.id) ? { ...x, ...parId.get(x.id) } : x));
+  renderTree();
+  memoriserSession();
+  const lignes = await run(() => deplacerSujets(changements));
+  if (!lignes) { state.sujets = avant; renderTree(); return; }
+  const aJour = new Map(lignes.map((l) => [l.id, l]));
+  state.sujets = state.sujets.map((x) => aJour.get(x.id) ?? x);
+  renderTree();
+  renderMain();
 }
 
 /** Déplie dans l'arbre le domaine et les sujets parents d'un sujet. */

@@ -264,6 +264,33 @@ export function searchNotes(domaines, sujets, query) {
 }
 
 /** Déplace un élément de `delta` (-1|1) ; renvoie toujours un nouveau tableau. */
+/**
+ * Déplace un sujet dans l'arbre : sous `parentId` (null = racine) du domaine `domaineId`, juste avant le frère `avant` (null = à la fin).
+ * Renvoie les changements à enregistrer [{ id, position?, parent_id?, domaine_id? }] (positions des frères renumérotées 1..n ;
+ * les sous-sujets suivent s'il change de domaine), [] si rien ne change, null si impossible (dans lui-même ou un de ses sous-sujets).
+ */
+export function deplacerSujet(sujets, id, { domaineId, parentId = null, avant = null }) {
+  const sujet = sujets.find((s) => s.id === id);
+  if (!sujet) return null;
+  if (parentId === id || (parentId && ancetresSujet(sujets, parentId).some((p) => p.id === id))) return null;
+  const freres = sujets.filter((s) => s.id !== id && s.domaine_id === domaineId && (s.parent_id ?? null) === parentId).sort(parPosition);
+  const i = avant ? freres.findIndex((s) => s.id === avant) : -1;
+  freres.splice(i < 0 ? freres.length : i, 0, sujet);
+  const changements = [];
+  freres.forEach((s, k) => {
+    const c = { id: s.id };
+    if (s === sujet && s.domaine_id !== domaineId) c.domaine_id = domaineId;
+    if (s === sujet && (s.parent_id ?? null) !== parentId) c.parent_id = parentId;
+    if (s.position !== k + 1) c.position = k + 1;
+    if (Object.keys(c).length > 1) changements.push(c);
+  });
+  if (sujet.domaine_id !== domaineId) {
+    const descendre = (p) => sujets.filter((s) => s.parent_id === p).forEach((s) => { changements.push({ id: s.id, domaine_id: domaineId }); descendre(s.id); });
+    descendre(id);
+  }
+  return changements;
+}
+
 export function moveItem(arr, index, delta) {
   const out = [...arr];
   const j = index + delta;

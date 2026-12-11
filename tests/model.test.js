@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   normalizeEtapes, cleanCommand, normalizeText, searchNotes,
-  moveItem, buildExport, exportFilename, texteBloc, trouverPartie, NIVEAUX_MAX, compterTaches, compterCommandes, basculerTache, changerStatut, STATUTS, grouperBlocs, cleEtape, cleTache, normalizeCoches, basculerCoche, progressionSuivi, normalizeIcone, retirerSudo, contientSudo, deplacerBloc, arbreSujets, ancetresSujet, decouperVariables, profondeurEtape, texteEtape, variablesEtapes, adapterTexte, valeursAdaptation,
+  moveItem, buildExport, exportFilename, texteBloc, trouverPartie, NIVEAUX_MAX, compterTaches, compterCommandes, basculerTache, changerStatut, STATUTS, grouperBlocs, cleEtape, cleTache, normalizeCoches, basculerCoche, progressionSuivi, normalizeIcone, retirerSudo, contientSudo, deplacerBloc, arbreSujets, ancetresSujet, decouperVariables, profondeurEtape, texteEtape, variablesEtapes, adapterTexte, valeursAdaptation, deplacerSujet,
 } from "../js/model.js";
 
 test("normalizeEtapes : entrées invalides", () => {
@@ -479,4 +479,43 @@ test("valeursAdaptation : sujet, puis étapes parentes, puis l'étape (la plus p
   assert.deepEqual(valeursAdaptation(a, [0, 1, 2]), { "nom-appli": "api", "nom-cluster": "prod" });
   assert.deepEqual(valeursAdaptation(a, [2]), { "nom-appli": "web", "nom-cluster": "dev" });
   assert.deepEqual(valeursAdaptation(undefined, [0]), {});
+});
+
+test("deplacerSujet : réordonne parmi les frères (positions renumérotées 1..n)", () => {
+  const s = [
+    { id: "a", domaine_id: "D", parent_id: null, position: 1 },
+    { id: "b", domaine_id: "D", parent_id: null, position: 2 },
+    { id: "c", domaine_id: "D", parent_id: null, position: 3 },
+  ];
+  // c avant a → c, a, b
+  assert.deepEqual(deplacerSujet(s, "c", { domaineId: "D", parentId: null, avant: "a" }),
+    [{ id: "c", position: 1 }, { id: "a", position: 2 }, { id: "b", position: 3 }]);
+  // a à la fin → b, c, a
+  assert.deepEqual(deplacerSujet(s, "a", { domaineId: "D", parentId: null, avant: null }),
+    [{ id: "b", position: 1 }, { id: "c", position: 2 }, { id: "a", position: 3 }]);
+  // déjà à sa place → rien à changer
+  assert.deepEqual(deplacerSujet(s, "b", { domaineId: "D", parentId: null, avant: "c" }), []);
+});
+
+test("deplacerSujet : devient sous-sujet ou change de domaine (avec ses sous-sujets)", () => {
+  const s = [
+    { id: "a", domaine_id: "D", parent_id: null, position: 1 },
+    { id: "b", domaine_id: "D", parent_id: null, position: 2 },
+    { id: "b1", domaine_id: "D", parent_id: "b", position: 1 },
+    { id: "x", domaine_id: "E", parent_id: null, position: 1 },
+  ];
+  assert.deepEqual(deplacerSujet(s, "a", { domaineId: "D", parentId: "b", avant: null }),
+    [{ id: "b1", position: 1 }, { id: "a", parent_id: "b", position: 2 }].filter((c) => c.id !== "b1"));
+  assert.deepEqual(deplacerSujet(s, "b", { domaineId: "E", parentId: null, avant: "x" }),
+    [{ id: "b", domaine_id: "E", position: 1 }, { id: "x", position: 2 }, { id: "b1", domaine_id: "E" }]);
+});
+
+test("deplacerSujet : refuse de mettre un sujet dans lui-même ou dans ses sous-sujets", () => {
+  const s = [
+    { id: "b", domaine_id: "D", parent_id: null, position: 1 },
+    { id: "b1", domaine_id: "D", parent_id: "b", position: 1 },
+  ];
+  assert.equal(deplacerSujet(s, "b", { domaineId: "D", parentId: "b", avant: null }), null);
+  assert.equal(deplacerSujet(s, "b", { domaineId: "D", parentId: "b1", avant: null }), null);
+  assert.equal(deplacerSujet(s, "zz", { domaineId: "D", parentId: null, avant: null }), null);
 });

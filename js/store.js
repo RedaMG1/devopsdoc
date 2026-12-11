@@ -172,6 +172,16 @@ export async function remonterSousSujets(id, parentId) {
   if (error) throw fail("Impossible de déplacer les sous-sujets.", error);
 }
 
+/** Enregistre un déplacement dans l'arbre (changements de deplacerSujet) ; renvoie les lignes à jour. */
+export async function deplacerSujets(changements) {
+  const client = await db();
+  return Promise.all(changements.map(async ({ id, ...champs }) => {
+    const { data, error } = await client.from("sujets").update(champs).eq("id", id).select().single();
+    if (error) throw fail("Impossible de déplacer le sujet.", error);
+    return data;
+  }));
+}
+
 export async function deleteSujet(id) {
   const { error } = await (await db()).from("sujets").delete().eq("id", id);
   if (error) throw fail("Impossible de supprimer le sujet.", error);
