@@ -38,6 +38,7 @@ const ICONES = {
   grip: [{ t: "circle", cx: 9, cy: 6, r: 1 }, { t: "circle", cx: 15, cy: 6, r: 1 }, { t: "circle", cx: 9, cy: 12, r: 1 }, { t: "circle", cx: 15, cy: 12, r: 1 }, { t: "circle", cx: 9, cy: 18, r: 1 }, { t: "circle", cx: 15, cy: 18, r: 1 }],
   link: ["M10 14a4.5 4.5 0 0 0 6.4 0l3.2-3.2a4.5 4.5 0 0 0-6.4-6.4L12 5.6", "M14 10a4.5 4.5 0 0 0-6.4 0l-3.2 3.2a4.5 4.5 0 0 0 6.4 6.4l1.2-1.2"],
   sliders: ["M4 6h9", "M17 6h3", { t: "circle", cx: 15, cy: 6, r: 2 }, "M4 12h3", "M11 12h9", { t: "circle", cx: 9, cy: 12, r: 2 }, "M4 18h11", "M19 18h1", { t: "circle", cx: 17, cy: 18, r: 2 }],
+  panel: [{ t: "rect", x: 3, y: 4, width: 18, height: 16, rx: 2 }, "M9 4v16"],
   paste: ["M9 4h6v3H9z", "M9 5H7a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2"],
   expand: ["M4 9V4h5", "M20 9V4h-5", "M4 15v5h5", "M20 15v5h-5"],
   shrink: ["M9 4v5H4", "M15 4v5h5", "M9 20v-5H4", "M15 20v-5h5"],

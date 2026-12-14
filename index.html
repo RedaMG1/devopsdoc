@@ -17,6 +17,11 @@
         });
       });
       var t = localStorage.getItem("ops-theme"); if (t) document.documentElement.dataset.theme = t;
+      // Largeur et état (masquée ou non) de la barre latérale.
+      var b = JSON.parse(localStorage.getItem("ops-barre") || "{}") || {};
+      var l = Number(b.largeur);
+      if (b.largeur != null && isFinite(l)) document.documentElement.style.setProperty("--largeur-barre", Math.min(560, Math.max(200, Math.round(l))) + "px");
+      if (b.repliee === true) document.documentElement.classList.add("barre-repliee");
     } catch (e) {}
   </script>
   <link rel="manifest" href="./manifest.webmanifest">

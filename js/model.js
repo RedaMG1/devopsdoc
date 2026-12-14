@@ -234,6 +234,16 @@ export function valeursAdaptation(adaptations, chemin = []) {
   return res;
 }
 
+/** Largeur de la barre latérale (px) : par défaut, minimum et maximum. */
+export const LARGEUR_BARRE = { defaut: 290, min: 200, max: 560 };
+
+/** Largeur de barre valide (nombre arrondi entre min et max ; sinon la largeur par défaut). */
+export function bornerLargeur(px) {
+  const n = Number(px);
+  if (px === undefined || px === null || px === "" || !Number.isFinite(n)) return LARGEUR_BARRE.defaut;
+  return Math.round(Math.min(LARGEUR_BARRE.max, Math.max(LARGEUR_BARRE.min, n)));
+}
+
 /** Minuscules sans accents. */
 export function normalizeText(s) {
   return String(s ?? "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();

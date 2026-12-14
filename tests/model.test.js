@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   normalizeEtapes, cleanCommand, normalizeText, searchNotes,
-  moveItem, buildExport, exportFilename, texteBloc, trouverPartie, NIVEAUX_MAX, compterTaches, compterCommandes, basculerTache, changerStatut, STATUTS, grouperBlocs, cleEtape, cleTache, normalizeCoches, basculerCoche, progressionSuivi, normalizeIcone, retirerSudo, contientSudo, deplacerBloc, arbreSujets, ancetresSujet, decouperVariables, profondeurEtape, texteEtape, variablesEtapes, adapterTexte, valeursAdaptation, deplacerSujet,
+  moveItem, buildExport, exportFilename, texteBloc, trouverPartie, NIVEAUX_MAX, compterTaches, compterCommandes, basculerTache, changerStatut, STATUTS, grouperBlocs, cleEtape, cleTache, normalizeCoches, basculerCoche, progressionSuivi, normalizeIcone, retirerSudo, contientSudo, deplacerBloc, arbreSujets, ancetresSujet, decouperVariables, profondeurEtape, texteEtape, variablesEtapes, adapterTexte, valeursAdaptation, deplacerSujet, bornerLargeur, LARGEUR_BARRE,
 } from "../js/model.js";
 
 test("normalizeEtapes : entrées invalides", () => {
@@ -518,4 +518,12 @@ test("deplacerSujet : refuse de mettre un sujet dans lui-même ou dans ses sous-
   assert.equal(deplacerSujet(s, "b", { domaineId: "D", parentId: "b", avant: null }), null);
   assert.equal(deplacerSujet(s, "b", { domaineId: "D", parentId: "b1", avant: null }), null);
   assert.equal(deplacerSujet(s, "zz", { domaineId: "D", parentId: null, avant: null }), null);
+});
+
+test("bornerLargeur : largeur de la barre latérale entre le min et le max, arrondie", () => {
+  assert.equal(bornerLargeur(320.6), 321);
+  assert.equal(bornerLargeur(50), LARGEUR_BARRE.min);
+  assert.equal(bornerLargeur(5000), LARGEUR_BARRE.max);
+  assert.equal(bornerLargeur("abc"), LARGEUR_BARRE.defaut);
+  assert.equal(bornerLargeur(undefined), LARGEUR_BARRE.defaut);
 });

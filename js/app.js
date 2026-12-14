@@ -11,6 +11,7 @@ import {
 import { h, icon } from "./dom.js";
 import { demanderTexte, demanderNomIcone, confirmer } from "./dialog.js";
 import { THEMES, themeCourant, appliquerTheme } from "./theme.js";
+import { initBarre } from "./barre.js";
 
 const state = {
   domaines: [],
@@ -1708,6 +1709,7 @@ function exporter() {
 
 // ---------- Démarrage ----------
 
+initBarre();
 $("search-ico").append(icon("search", 15));
 $("add-domaine").append(icon("plus"), h("span", { textContent: "Nouveau domaine" }));
 $("export").append(icon("download"));
