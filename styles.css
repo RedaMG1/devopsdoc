@@ -296,6 +296,16 @@ kbd {
 }
 .chip.chip-convention { color: light-dark(#0f766e, #6fc7b8); background: color-mix(in srgb, light-dark(#0f766e, #6fc7b8) 14%, transparent); }
 
+/* Erreur : piège à éviter, en rouge */
+.erreur {
+  border: 1px solid color-mix(in srgb, var(--danger) 40%, var(--line)); border-left: 3px solid var(--danger); border-radius: var(--radius);
+  background: color-mix(in srgb, var(--danger) 9%, var(--panel)); padding: 10px 14px;
+}
+.erreur-tete { display: flex; align-items: center; gap: 6px; margin-bottom: 4px; color: var(--danger); font-size: 12.5px; font-weight: 600; }
+.erreur-texte { white-space: pre-wrap; word-break: break-word; line-height: 1.7; color: var(--text); font-family: var(--texte-police, inherit); font-size: var(--texte-taille, inherit); }
+.chip.chip-erreur { color: var(--danger); background: var(--danger-soft); }
+.bloc.erreur .var { --var: var(--nom-texte, color-mix(in srgb, var(--danger) 85%, var(--text))); font-family: var(--mono); font-size: .92em; }
+
 /* Astuce : contenu facultatif, volontairement plus discret que les étapes obligatoires */
 .astuce { border: 1px dashed var(--line-2); border-radius: var(--radius); padding: 10px 14px; }
 .astuce-head { display: flex; align-items: center; gap: 6px; color: var(--muted); font-size: 12.5px; font-weight: 600; }

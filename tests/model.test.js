@@ -538,6 +538,15 @@ test("bloc convention : gardé, cherchable, copié avec son nom", () => {
   assert.equal(r[0].extrait, "dans /opt/nom-dossier");
 });
 
+test("bloc erreur : gardé, cherchable, copié avec « Attention : »", () => {
+  const e = normalizeEtapes([{ titre: "E", blocs: [{ type: "erreur", contenu: "Pas de {rouge|--set} sur nom-appli" }] }]);
+  assert.deepEqual(e[0].blocs, [{ type: "erreur", contenu: "Pas de {rouge|--set} sur nom-appli" }]);
+  assert.deepEqual(variablesEtapes(e), ["nom-appli"]);
+  assert.ok(texteEtape(e[0], "1").includes("Attention : Pas de --set sur nom-appli"));
+  const r = searchNotes([{ id: "D", nom: "D" }], [{ id: "a", domaine_id: "D", titre: "A", etapes: e }], "pas de --set");
+  assert.equal(r[0].extrait, "Pas de --set sur nom-appli");
+});
+
 test("mots en couleur : découpés, et marques retirées ; accolades ordinaires intactes", () => {
   assert.deepEqual(decouperCouleurs("a {vert|b c} d"), [{ texte: "a ", couleur: null }, { texte: "b c", couleur: "vert" }, { texte: " d", couleur: null }]);
   assert.equal(retirerCouleurs("{rouge|x}{bleu|y} {z} {mauve|w}"), "xy {z} {mauve|w}");

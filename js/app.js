@@ -903,6 +903,11 @@ function renderBloc(bloc, chemin, suivi = null) {
       h("div", { class: "convention-tete" }, icon("building", 14), h("span", { textContent: "Convention" }), h("span", { class: "convention-tag", textContent: "En entreprise" })),
       h("div", { class: "convention-texte" }, ...contenu));
   }
+  if (bloc.type === "erreur") {
+    return h("aside", { class: "bloc erreur", role: "note" },
+      h("div", { class: "erreur-tete" }, icon("alert", 14), h("span", { textContent: "Attention" })),
+      h("div", { class: "erreur-texte" }, ...contenu));
+  }
   return h("div", { class: "bloc texte" }, ...contenu);
 }
 
@@ -1452,6 +1457,7 @@ function champCle(el, cle) { el.dataset.cle = cle; return el; }
 const TYPES_BLOC = {
   texte: { ico: "text", nom: "Texte" },
   convention: { ico: "building", nom: "Convention" },
+  erreur: { ico: "alert", nom: "Erreur" },
   commande: { ico: "terminal", nom: "Commande" },
   taches: { ico: "list", nom: "Checklist" },
   image: { ico: "image", nom: "Image" },
@@ -1602,7 +1608,7 @@ function editeurBlocs(blocs, cle, chemin) {
       const commande = bloc.type === "commande";
       contenu = champCle(autoTaille(h("textarea", {
         class: commande ? "mono" : "", value: bloc.contenu, spellcheck: !commande, rows: 2,
-        placeholder: commande ? "kubectl get pods -A" : bloc.type === "convention" ? "Ce qui se fait en entreprise…" : "Explication, remarque…",
+        placeholder: commande ? "kubectl get pods -A" : bloc.type === "convention" ? "Ce qui se fait en entreprise…" : bloc.type === "erreur" ? "Erreur à éviter et comment la reconnaître…" : "Explication, remarque…",
         oninput: (e) => { bloc.contenu = e.target.value; },
       })), cleBloc);
     }
@@ -1617,7 +1623,7 @@ function editeurBlocs(blocs, cle, chemin) {
     tete.append(
       poigneeBloc(el, chemin, j),
       h("span", { class: `chip chip-${bloc.type}` }, icon(type.ico, 12), type.nom),
-      ...(["texte", "convention", "taches"].includes(bloc.type) ? [paletteMots(el)] : []),
+      ...(["texte", "convention", "erreur", "taches"].includes(bloc.type) ? [paletteMots(el)] : []),
       h("div", { class: "spacer" }),
       ...(bascule ? [bascule] : []),
       actions(blocs, j, { titre: "Supprimer ce bloc ?" }));
@@ -1632,6 +1638,7 @@ function adders(blocs, cle, ...extra) {
   return h("div", { class: "adders" },
     bouton({ ico: "text", label: "Texte", cls: "dashed sm", onclick: () => ajouter({ type: "texte", contenu: "" }) }),
     bouton({ ico: "building", label: "Convention", cls: "dashed sm", title: "Pratique qui se fait en entreprise", onclick: () => ajouter({ type: "convention", contenu: "" }) }),
+    bouton({ ico: "alert", label: "Erreur", cls: "dashed sm", title: "Erreur ou piège à éviter (affiché en rouge)", onclick: () => ajouter({ type: "erreur", contenu: "" }) }),
     bouton({ ico: "terminal", label: "Commande", cls: "dashed sm", onclick: () => ajouter({ type: "commande", contenu: "" }) }),
     bouton({ ico: "list", label: "Checklist", cls: "dashed sm", onclick: () => ajouter({ type: "taches", items: [{ texte: "", fait: false }] }, "-0") }),
     bouton({

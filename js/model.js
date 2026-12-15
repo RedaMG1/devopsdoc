@@ -2,7 +2,7 @@
 
 const estObjet = (x) => x !== null && typeof x === "object" && !Array.isArray(x);
 const chaine = (x) => (typeof x === "string" ? x : "");
-const TYPES_BLOC = ["texte", "convention", "commande", "taches", "image", "lien"];
+const TYPES_BLOC = ["texte", "convention", "erreur", "commande", "taches", "image", "lien"];
 
 /** Statuts possibles d'une étape (facultatif : absent = aucun statut). */
 export const STATUTS = [
@@ -34,7 +34,7 @@ export const NIVEAUX_MAX = 4;
 /**
  * Normalise des étapes potentiellement malformées.
  * Étape = { titre, blocs, sousEtapes: [Étape], statut?, optionnel? } (optionnel: true = astuce, pas obligatoire) (imbrication jusqu'à NIVEAUX_MAX niveaux ; au-delà, ignoré).
- * Bloc = { type: "texte"|"convention"|"commande", contenu } (convention = pratique d'entreprise) | { type: "taches", items: [{ texte, fait }] } | { type: "image", src, legende }
+ * Bloc = { type: "texte"|"convention"|"erreur"|"commande", contenu } (convention = pratique d'entreprise ; erreur = piège ou erreur à éviter, en rouge) | { type: "taches", items: [{ texte, fait }] } | { type: "image", src, legende }
  *      | { type: "lien", sujet } (renvoi vers un autre sujet, par son id).
  * Tout bloc peut porter `facultatif: true` (astuce, pas obligatoire).
  */
@@ -99,6 +99,7 @@ export function texteEtape(etape, numero = "", titreSujet = () => null) {
     if (b.facultatif && b.type !== "texte") lignes.push("(Facultatif)");
     if (b.type === "texte") lignes.push(`${b.facultatif ? "(Facultatif) " : ""}${retirerCouleurs(b.contenu)}`);
     else if (b.type === "convention") lignes.push(`Convention (en entreprise) : ${retirerCouleurs(b.contenu)}`);
+    else if (b.type === "erreur") lignes.push(`Attention : ${retirerCouleurs(b.contenu)}`);
     else if (b.type === "commande") lignes.push("", b.contenu, "");
     else if (b.type === "taches") lignes.push(...b.items.map((t) => `[${t.fait ? "x" : " "}] ${retirerCouleurs(t.texte)}`));
     else if (b.type === "image") lignes.push(`[Image : ${b.legende || b.src}]`);
@@ -221,7 +222,7 @@ export function decouperVariables(text) {
 }
 
 // ---------- Mots en couleur ----------
-// Dans un texte, une convention ou une tâche : {vert|mot}. Les commandes n'en ont pas (elles sont copiées telles quelles).
+// Dans un texte, une convention, une erreur ou une tâche : {vert|mot}. Les commandes n'en ont pas (elles sont copiées telles quelles).
 
 /** Couleurs proposées pour les mots (la teinte exacte dépend du thème : classes .mot-<id>). */
 export const COULEURS_MOT = [
