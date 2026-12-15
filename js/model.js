@@ -2,7 +2,7 @@
 
 const estObjet = (x) => x !== null && typeof x === "object" && !Array.isArray(x);
 const chaine = (x) => (typeof x === "string" ? x : "");
-const TYPES_BLOC = ["texte", "commande", "taches", "image", "lien"];
+const TYPES_BLOC = ["texte", "convention", "commande", "taches", "image", "lien"];
 
 /** Statuts possibles d'une étape (facultatif : absent = aucun statut). */
 export const STATUTS = [
@@ -34,7 +34,7 @@ export const NIVEAUX_MAX = 4;
 /**
  * Normalise des étapes potentiellement malformées.
  * Étape = { titre, blocs, sousEtapes: [Étape], statut?, optionnel? } (optionnel: true = astuce, pas obligatoire) (imbrication jusqu'à NIVEAUX_MAX niveaux ; au-delà, ignoré).
- * Bloc = { type: "texte"|"commande", contenu } | { type: "taches", items: [{ texte, fait }] } | { type: "image", src, legende }
+ * Bloc = { type: "texte"|"convention"|"commande", contenu } (convention = pratique d'entreprise) | { type: "taches", items: [{ texte, fait }] } | { type: "image", src, legende }
  *      | { type: "lien", sujet } (renvoi vers un autre sujet, par son id).
  * Tout bloc peut porter `facultatif: true` (astuce, pas obligatoire).
  */
@@ -76,11 +76,12 @@ export function grouperBlocs(blocs) {
   return groupes;
 }
 
-/** Texte cherchable d'un bloc. */
+/** Texte cherchable d'un bloc (sans les marques de couleur). */
 export function texteBloc(b) {
   if (b.type === "lien") return "";
-  if (b.type === "taches") return b.items.map((t) => t.texte).join("\n");
-  return b.type === "image" ? b.legende : b.contenu;
+  if (b.type === "taches") return b.items.map((t) => retirerCouleurs(t.texte)).join("\n");
+  if (b.type === "image") return b.legende;
+  return b.type === "commande" ? b.contenu : retirerCouleurs(b.contenu);
 }
 
 /** Nombre de niveaux d'une étape normalisée, elle comprise (1 = pas de sous-étape). */
@@ -96,9 +97,10 @@ export function texteEtape(etape, numero = "", titreSujet = () => null) {
   const lignes = [`${numero} ${etape.titre}${etape.optionnel ? " (optionnel)" : ""}`.trim()];
   for (const b of etape.blocs) {
     if (b.facultatif && b.type !== "texte") lignes.push("(Facultatif)");
-    if (b.type === "texte") lignes.push(`${b.facultatif ? "(Facultatif) " : ""}${b.contenu}`);
+    if (b.type === "texte") lignes.push(`${b.facultatif ? "(Facultatif) " : ""}${retirerCouleurs(b.contenu)}`);
+    else if (b.type === "convention") lignes.push(`Convention (en entreprise) : ${retirerCouleurs(b.contenu)}`);
     else if (b.type === "commande") lignes.push("", b.contenu, "");
-    else if (b.type === "taches") lignes.push(...b.items.map((t) => `[${t.fait ? "x" : " "}] ${t.texte}`));
+    else if (b.type === "taches") lignes.push(...b.items.map((t) => `[${t.fait ? "x" : " "}] ${retirerCouleurs(t.texte)}`));
     else if (b.type === "image") lignes.push(`[Image : ${b.legende || b.src}]`);
     else if (b.type === "lien") lignes.push(`→ Voir le sujet « ${titreSujet(b.sujet) ?? "sujet introuvable"} »`);
   }
@@ -142,6 +144,20 @@ export function deplacerBloc(etapes, de, vers) {
   if (source === cible && de.index < position) position -= 1;
   const [bloc] = source.blocs.splice(de.index, 1);
   cible.blocs.splice(position, 0, bloc);
+  return copie;
+}
+
+/**
+ * Supprime l'étape désignée par `chemin` (avec ses sous-étapes), ou seulement son bloc `bloc` si un index est donné.
+ * Le reste ne bouge pas. Renvoie une copie ; chemin ou index invalide = copie inchangée.
+ */
+export function supprimerPartie(etapes, chemin, bloc = null) {
+  const copie = structuredClone(etapes);
+  const partie = chemin.length ? trouverPartie(copie, chemin) : undefined;
+  if (!partie) return copie;
+  if (bloc !== null) { if (partie.blocs[bloc]) partie.blocs.splice(bloc, 1); return copie; }
+  const liste = chemin.length === 1 ? copie : trouverPartie(copie, chemin.slice(0, -1)).sousEtapes;
+  liste.splice(chemin.at(-1), 1);
   return copie;
 }
 
@@ -204,6 +220,160 @@ export function decouperVariables(text) {
   return morceaux;
 }
 
+// ---------- Mots en couleur ----------
+// Dans un texte, une convention ou une tâche : {vert|mot}. Les commandes n'en ont pas (elles sont copiées telles quelles).
+
+/** Couleurs proposées pour les mots (la teinte exacte dépend du thème : classes .mot-<id>). */
+export const COULEURS_MOT = [
+  { id: "rouge", nom: "Rouge" }, { id: "orange", nom: "Orange" }, { id: "jaune", nom: "Jaune" }, { id: "vert", nom: "Vert" },
+  { id: "bleu", nom: "Bleu" }, { id: "violet", nom: "Violet" }, { id: "rose", nom: "Rose" }, { id: "gris", nom: "Gris" },
+];
+const MOT_COULEUR = new RegExp(`\\{(${COULEURS_MOT.map((c) => c.id).join("|")})\\|([^{}]+)\\}`, "g");
+
+/** Découpe un texte en morceaux [{ texte, couleur }] (couleur null = normal), sans les marques. */
+export function decouperCouleurs(text) {
+  const t = String(text ?? "");
+  const morceaux = [];
+  let fin = 0;
+  for (const m of t.matchAll(MOT_COULEUR)) {
+    if (m.index > fin) morceaux.push({ texte: t.slice(fin, m.index), couleur: null });
+    morceaux.push({ texte: m[2], couleur: m[1] });
+    fin = m.index + m[0].length;
+  }
+  if (fin < t.length) morceaux.push({ texte: t.slice(fin), couleur: null });
+  return morceaux;
+}
+
+/** Texte sans les marques de couleur. */
+export function retirerCouleurs(text) {
+  return decouperCouleurs(text).map((m) => m.texte).join("");
+}
+
+/**
+ * Met la sélection [debut, fin[ d'un texte (marques comprises) dans une couleur ; couleur null, ou déjà la sienne = retirée.
+ * Sélection vide : le mot coloré, ou le mot, sous le curseur. Renvoie { texte, debut, fin } (nouvelle sélection), ou null s'il n'y a aucun mot.
+ */
+export function colorierTexte(text, debut, fin, couleur) {
+  const t = String(text ?? "");
+  // Texte sans marques, couleur de chaque caractère, et position de chaque caractère d'origine dans ce texte.
+  const couleurs = [];
+  const versNu = new Array(t.length + 1).fill(0);
+  let nu = "";
+  let i = 0;
+  const lire = (n, c) => { for (let k = 0; k < n; k++) { versNu[i] = nu.length; nu += t[i]; couleurs.push(c); i += 1; } };
+  const sauter = (n) => { for (let k = 0; k < n; k++) { versNu[i] = nu.length; i += 1; } };
+  for (const m of t.matchAll(MOT_COULEUR)) {
+    lire(m.index - i, null);
+    sauter(m[1].length + 2);
+    lire(m[2].length, m[1]);
+    sauter(1);
+  }
+  lire(t.length - i, null);
+  versNu[t.length] = nu.length;
+
+  let a = versNu[Math.max(0, Math.min(debut, t.length))];
+  let b = versNu[Math.max(0, Math.min(fin, t.length))];
+  if (a === b) {
+    const c = couleurs[a] ?? couleurs[a - 1] ?? null;
+    const dans = c ? (k) => couleurs[k] === c : (k) => k >= 0 && k < nu.length && !couleurs[k] && /[^\s{}.,;:!?()«»"]/.test(nu[k]);
+    while (dans(a - 1)) a -= 1;
+    while (dans(b)) b += 1;
+  }
+  while (a < b && /\s/.test(nu[a])) a += 1;
+  while (b > a && /\s/.test(nu[b - 1])) b -= 1;
+  if (a === b) return null;
+
+  let toutes = true;
+  for (let k = a; k < b; k++) if (couleurs[k] !== couleur) toutes = false;
+  for (let k = a; k < b; k++) couleurs[k] = toutes || /[{}]/.test(nu[k]) ? null : couleur;
+
+  let res = "";
+  let d = 0;
+  let f = 0;
+  for (let k = 0; k <= nu.length; k++) {
+    const avant = k > 0 ? couleurs[k - 1] : null;
+    const ici = k < nu.length ? couleurs[k] : null;
+    if (avant && avant !== ici) { if (k === b) f = res.length; res += "}"; } else if (k === b) f = res.length;
+    if (ici && avant !== ici) res += `{${ici}|`;
+    if (k === a) d = res.length;
+    if (k < nu.length) res += nu[k];
+  }
+  return { texte: res, debut: d, fin: f };
+}
+
+// ---------- Apparence (page Paramètres) ----------
+
+/** Polices proposées (présentes sur Windows, avec des équivalents ailleurs). */
+export const POLICES = [
+  { id: "segoe", nom: "Segoe UI", css: '"Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif' },
+  { id: "verdana", nom: "Verdana (large, très lisible)", css: "Verdana, Geneva, sans-serif" },
+  { id: "calibri", nom: "Calibri", css: "Calibri, Carlito, sans-serif" },
+  { id: "trebuchet", nom: "Trebuchet", css: '"Trebuchet MS", sans-serif' },
+  { id: "georgia", nom: "Georgia (livre)", css: "Georgia, serif" },
+  { id: "cambria", nom: "Cambria (livre)", css: "Cambria, Georgia, serif" },
+  { id: "cascadia", nom: "Cascadia Code (code)", css: '"Cascadia Code", Consolas, monospace' },
+  { id: "consolas", nom: "Consolas (code)", css: 'Consolas, "Courier New", monospace' },
+  { id: "courier", nom: "Courier New (code)", css: '"Courier New", monospace' },
+];
+export const TAILLE_BLOC = { min: 11, max: 22 };
+
+/** Blocs réglables : couleurs et taille par défaut (px) ; `police: false` = couleurs seulement. */
+export const BLOCS_APPARENCE = [
+  { id: "texte", nom: "Texte", taille: 14.5, couleurs: ["texte", "fond", "bord"] },
+  { id: "commande", nom: "Commande", taille: 13, couleurs: ["texte", "fond", "bord"] },
+  { id: "convention", nom: "Convention", taille: 14.5, couleurs: ["texte", "fond", "bord"] },
+  { id: "taches", nom: "Checklist", taille: 14.5, couleurs: ["texte", "fond", "bord"] },
+  { id: "nom", nom: "Noms à remplacer (nom-appli…)", police: false, couleurs: ["texte"] },
+];
+
+const COULEUR_HEX = /^#[0-9a-f]{6}$/i;
+const policeValide = (x) => POLICES.some((p) => p.id === x);
+
+/**
+ * Réglages d'apparence valides : { police?, blocs: { [bloc]: { police?, taille?, sombre: { texte?, fond?, bord? }, clair: {…} } } }.
+ * Les couleurs sont rangées par mode (thèmes sombres / clairs) pour rester lisibles quand on change de thème. Le reste est ignoré.
+ */
+export function normaliserApparence(raw) {
+  const r = estObjet(raw) ? raw : {};
+  const blocs = {};
+  for (const def of BLOCS_APPARENCE) {
+    const b = estObjet(r.blocs) && estObjet(r.blocs[def.id]) ? r.blocs[def.id] : {};
+    const couleurs = (m) => Object.fromEntries(def.couleurs.filter((c) => COULEUR_HEX.test(b[m]?.[c] ?? "")).map((c) => [c, b[m][c].toLowerCase()]));
+    const propre = { sombre: couleurs("sombre"), clair: couleurs("clair") };
+    if (def.police !== false) {
+      if (policeValide(b.police)) propre.police = b.police;
+      if (Number.isFinite(b.taille)) propre.taille = Math.min(TAILLE_BLOC.max, Math.max(TAILLE_BLOC.min, b.taille));
+    }
+    blocs[def.id] = propre;
+  }
+  return { ...(policeValide(r.police) ? { police: r.police } : {}), blocs };
+}
+
+/** Variables CSS des réglages pour un mode (`clair` : thème clair). Seules celles qui sont réglées sont renvoyées. */
+export function variablesApparence(apparence, clair) {
+  const police = (id) => POLICES.find((p) => p.id === id).css;
+  const vars = {};
+  if (apparence.police) vars["--font"] = police(apparence.police);
+  for (const def of BLOCS_APPARENCE) {
+    const b = apparence.blocs[def.id];
+    if (b.police) vars[`--${def.id}-police`] = police(b.police);
+    if (b.taille) vars[`--${def.id}-taille`] = `${b.taille}px`;
+    for (const [c, v] of Object.entries(b[clair ? "clair" : "sombre"])) vars[`--${def.id}-${c}`] = v;
+  }
+  return vars;
+}
+
+/** Contraste WCAG entre deux couleurs #rrggbb (1 à 21 ; lisible à partir de 4,5). */
+export function contraste(a, b) {
+  const lum = (hex) => {
+    const [r, g, bl] = [1, 3, 5].map((k) => parseInt(hex.slice(k, k + 2), 16) / 255)
+      .map((v) => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4));
+    return 0.2126 * r + 0.7152 * g + 0.0722 * bl;
+  };
+  const [x, y] = [lum(a), lum(b)].sort((m, n) => n - m);
+  return (x + 0.05) / (y + 0.05);
+}
+
 /** Noms à remplacer d'un sujet (titres, textes et commandes), sans doublon, dans l'ordre d'apparition. */
 export function variablesEtapes(etapes) {
   const vus = new Set();
@@ -211,7 +381,7 @@ export function variablesEtapes(etapes) {
   const parcourir = (liste) => {
     for (const e of liste) {
       ajouter(e.titre);
-      for (const b of e.blocs) if (b.type === "texte" || b.type === "commande") ajouter(b.contenu);
+      for (const b of e.blocs) if (typeof b.contenu === "string") ajouter(b.contenu);
       parcourir(e.sousEtapes);
     }
   };
@@ -259,7 +429,7 @@ export function searchNotes(domaines, sujets, query) {
     const etapes = normalizeEtapes(s.etapes);
     const toutes = parties(etapes);
     // Un élément par tâche (pas la checklist entière) pour un extrait précis.
-    const contenus = toutes.flatMap((p) => p.blocs.flatMap((b) => (b.type === "taches" ? b.items.map((t) => t.texte) : [texteBloc(b)])));
+    const contenus = toutes.flatMap((p) => p.blocs.flatMap((b) => (b.type === "taches" ? b.items.map((t) => retirerCouleurs(t.texte)) : [texteBloc(b)])));
     const haystack = normalizeText(
       [domaineNom, s.titre, ...toutes.map((p) => p.titre), ...contenus].join("\n"),
     );
@@ -273,7 +443,6 @@ export function searchNotes(domaines, sujets, query) {
   return results;
 }
 
-/** Déplace un élément de `delta` (-1|1) ; renvoie toujours un nouveau tableau. */
 /**
  * Déplace un sujet dans l'arbre : sous `parentId` (null = racine) du domaine `domaineId`, juste avant le frère `avant` (null = à la fin).
  * Renvoie les changements à enregistrer [{ id, position?, parent_id?, domaine_id? }] (positions des frères renumérotées 1..n ;
@@ -301,6 +470,21 @@ export function deplacerSujet(sujets, id, { domaineId, parentId = null, avant = 
   return changements;
 }
 
+/**
+ * Change l'ordre des domaines : place `id` juste avant le domaine `avant` (null = à la fin).
+ * Renvoie les changements [{ id, position }] (positions renumérotées 1..n), [] si rien ne change, null si introuvable.
+ */
+export function deplacerDomaine(domaines, id, avant = null) {
+  const domaine = domaines.find((d) => d.id === id);
+  if (!domaine) return null;
+  if (avant === id) return [];
+  const liste = domaines.filter((d) => d.id !== id).sort(parPosition);
+  const i = avant ? liste.findIndex((d) => d.id === avant) : -1;
+  liste.splice(i < 0 ? liste.length : i, 0, domaine);
+  return liste.flatMap((d, k) => (d.position === k + 1 ? [] : [{ id: d.id, position: k + 1 }]));
+}
+
+/** Déplace un élément de `delta` (-1|1) ; renvoie toujours un nouveau tableau. */
 export function moveItem(arr, index, delta) {
   const out = [...arr];
   const j = index + delta;

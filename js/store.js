@@ -86,6 +86,16 @@ export async function updateDomaine(id, { nom, icone }) {
   if (error) throw fail("Impossible de modifier le domaine.", error);
 }
 
+/** Enregistre le nouvel ordre des domaines (changements de deplacerDomaine). */
+export async function deplacerDomaines(changements) {
+  const client = await db();
+  await Promise.all(changements.map(async ({ id, position }) => {
+    const { error } = await client.from("domaines").update({ position }).eq("id", id);
+    if (error) throw fail("Impossible de déplacer le domaine.", error);
+  }));
+  return true;
+}
+
 export async function deleteDomaine(id) {
   const { error } = await (await db()).from("domaines").delete().eq("id", id);
   if (error) throw fail("Impossible de supprimer le domaine.", error);

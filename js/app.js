@@ -3,21 +3,25 @@ import {
   normalizeEtapes, cleanCommand, searchNotes, moveItem, buildExport, exportFilename,
   compterTaches, compterCommandes, basculerTache, grouperBlocs, changerStatut, trouverPartie, NIVEAUX_MAX, STATUTS,
   cleEtape, cleTache, normalizeCoches, basculerCoche, progressionSuivi, normalizeIcone, retirerSudo, contientSudo, deplacerBloc, arbreSujets, ancetresSujet, decouperVariables, profondeurEtape, texteEtape, variablesEtapes, adapterTexte, valeursAdaptation, deplacerSujet,
+  deplacerDomaine, supprimerPartie, decouperCouleurs, colorierTexte, COULEURS_MOT,
 } from "./model.js";
 import {
   loadAll, createDomaine, updateDomaine, deleteDomaine, createSujet, saveSujet, deleteSujet, uploadImage, imageUrl,
-  setIconeSujet, remonterSousSujets, deplacerSujets, createSuivi, saveCoches, renameSuivi, deleteSuivi,
+  setIconeSujet, remonterSousSujets, deplacerSujets, deplacerDomaines, createSuivi, saveCoches, renameSuivi, deleteSuivi,
 } from "./store.js";
 import { h, icon } from "./dom.js";
 import { demanderTexte, demanderNomIcone, confirmer } from "./dialog.js";
-import { THEMES, themeCourant, appliquerTheme } from "./theme.js";
+import { THEMES, GROUPES_THEMES, themeCourant, appliquerTheme } from "./theme.js";
+import { appliquerApparence } from "./apparence.js";
+import { pageParametres } from "./parametres.js";
 import { initBarre } from "./barre.js";
 
 const state = {
   domaines: [],
   sujets: [],
   suivis: [], // copies à cocher des sujets
-  vue: "doc", // "doc" | "suivis" (liste) | "suivi" (un suivi ouvert)
+  vue: "doc", // "doc" | "suivis" (liste) | "suivi" (un suivi ouvert) | "parametres"
+  vueAvant: "doc", // vue à retrouver en fermant les paramètres
   suivi: null, // id du suivi ouvert
   ouverts: new Set(), // ids des domaines et des sujets dépliés dans l'arbre
   courant: null, // id du sujet affiché
@@ -79,6 +83,15 @@ async function run(fn) {
   }
 }
 
+// Enregistrements en cours : un rechargement silencieux qui en croise un est ignoré (il rapporterait l'ancienne version).
+let ecritures = 0; // change au début et à la fin de chaque enregistrement
+let ecrituresEnCours = 0;
+async function ecriture(fn) {
+  ecritures += 1;
+  ecrituresEnCours += 1;
+  try { return await fn(); } finally { ecrituresEnCours -= 1; ecritures += 1; }
+}
+
 const sujetCourant = () => state.sujets.find((s) => s.id === state.courant);
 const domaineDe = (sujet) => state.domaines.find((x) => x.id === sujet.domaine_id);
 const nextPosition = (list) => list.reduce((m, x) => Math.max(m, x.position ?? 0), 0) + 1;
@@ -93,7 +106,7 @@ const pluriel = (n, mot) => `${n} ${mot}${n > 1 ? "s" : ""}`;
 // ---------- Reprise après rafraîchissement ----------
 // Seul l'emplacement est mémorisé : la page ouverte (dans l'URL), les domaines dépliés et le défilement
 // de chaque page (on reprend là où on en était). Le contenu, lui, vient toujours de Supabase.
-// URL : #<sujet> (documentation), #<sujet>/suivis (liste des suivis), #<sujet>/suivi/<suivi>.
+// URL : #parametres, #<sujet> (documentation), #<sujet>/suivis (liste des suivis), #<sujet>/suivi/<suivi>.
 
 const CLE_SESSION = "ops-session";
 const CLE_DEFILEMENT = "ops-defilement"; // { "<page>": position }
@@ -103,12 +116,14 @@ const PAGES_MAX = 100;
 function lireHash() {
   const [sujet, vue, suivi] = decodeURIComponent(location.hash.slice(1)).split("/");
   if (!sujet) return { sujet: null, vue: "doc", suivi: null };
+  if (sujet === "parametres") return { sujet: null, vue: "parametres", suivi: null };
   if (vue === "suivi" && suivi) return { sujet, vue: "suivi", suivi };
   return { sujet, vue: vue === "suivis" ? "suivis" : "doc", suivi: null };
 }
 
 /** Page affichée, telle qu'écrite dans l'URL (sans #). */
 function pageCourante() {
+  if (state.vue === "parametres") return "parametres";
   if (!state.courant) return "";
   const id = encodeURIComponent(state.courant);
   if (state.vue === "suivi" && state.suivi) return `${id}/suivi/${encodeURIComponent(state.suivi)}`;
@@ -154,7 +169,7 @@ function restaurerSession() {
   if (!s || typeof s !== "object") s = {};
   const url = lireHash();
   state.courant = url.sujet ?? (typeof s.courant === "string" ? s.courant : null);
-  if (url.sujet) Object.assign(state, { vue: url.vue, suivi: url.suivi });
+  if (url.sujet || url.vue === "parametres") Object.assign(state, { vue: url.vue, suivi: url.suivi });
   state.ouverts = new Set(Array.isArray(s.ouverts) ? s.ouverts.filter((x) => typeof x === "string") : []);
 }
 
@@ -290,10 +305,20 @@ function lignesSujet(d, { sujet: s, enfants }) {
 // ---------- Glisser-déposer des sujets dans l'arbre ----------
 
 let sujetGlisse = null; // id du sujet en cours de déplacement
+let domaineGlisse = null; // id du domaine en cours de déplacement
 const peutGlisserSujet = () => !enEdition() && !lectureSeule();
 
 function effacerMarquesSujet() {
   document.querySelectorAll(".drop-avant, .drop-apres, .drop-dans").forEach((el) => el.classList.remove("drop-avant", "drop-apres", "drop-dans"));
+}
+
+/** Fin d'un glisser dans l'arbre. Appelée aussi au dépôt : la ligne glissée est redessinée et n'envoie alors pas « dragend ». */
+function finGlisserArbre() {
+  sujetGlisse = null;
+  domaineGlisse = null;
+  document.querySelector("#tree .glisse")?.classList.remove("glisse");
+  document.body.classList.remove("glisse-sujet");
+  effacerMarquesSujet();
 }
 
 /** Où déposer sur la ligne d'un sujet : haut = avant, bas = après, milieu = dedans (sous-sujet). */
@@ -309,18 +334,14 @@ function glisserSujet(ligne, s) {
   ligne.draggable = true;
   ligne.title = "Glisser pour déplacer (haut / bas : avant / après ; milieu : en sous-sujet)";
   ligne.addEventListener("dragstart", (e) => {
+    finGlisserArbre();
     sujetGlisse = s.id;
     e.dataTransfer.effectAllowed = "move";
     e.dataTransfer.setData("text/plain", s.titre);
     ligne.classList.add("glisse");
     document.body.classList.add("glisse-sujet");
   });
-  ligne.addEventListener("dragend", () => {
-    sujetGlisse = null;
-    ligne.classList.remove("glisse");
-    document.body.classList.remove("glisse-sujet");
-    effacerMarquesSujet();
-  });
+  ligne.addEventListener("dragend", finGlisserArbre);
   ligne.addEventListener("dragover", (e) => {
     if (!sujetGlisse || sujetGlisse === s.id) return;
     e.preventDefault();
@@ -345,16 +366,44 @@ function glisserSujet(ligne, s) {
   });
 }
 
-/** Ligne de domaine : y déposer un sujet le met à la fin des sujets de ce domaine. */
+/** Ligne de domaine : on peut la glisser pour changer l'ordre des domaines ; y déposer un sujet le met à la fin de ce domaine. */
 function cibleDomaine(ligne, d) {
   if (!peutGlisserSujet()) return;
+  ligne.draggable = true;
+  ligne.addEventListener("dragstart", (e) => {
+    finGlisserArbre();
+    domaineGlisse = d.id;
+    e.dataTransfer.effectAllowed = "move";
+    e.dataTransfer.setData("text/plain", d.nom);
+    ligne.classList.add("glisse");
+  });
+  ligne.addEventListener("dragend", finGlisserArbre);
+  const moitie = (e) => { const r = ligne.getBoundingClientRect(); return e.clientY < r.top + r.height / 2 ? "avant" : "apres"; };
   ligne.addEventListener("dragover", (e) => {
+    if (domaineGlisse && domaineGlisse !== d.id) {
+      e.preventDefault();
+      e.dataTransfer.dropEffect = "move";
+      const zone = moitie(e);
+      if (!ligne.classList.contains(`drop-${zone}`)) { effacerMarquesSujet(); ligne.classList.add(`drop-${zone}`); }
+      return;
+    }
     if (!sujetGlisse) return;
     e.preventDefault();
     if (!ligne.classList.contains("drop-dans")) { effacerMarquesSujet(); ligne.classList.add("drop-dans"); }
   });
-  ligne.addEventListener("dragleave", (e) => { if (!ligne.contains(e.relatedTarget)) ligne.classList.remove("drop-dans"); });
+  ligne.addEventListener("dragleave", (e) => { if (!ligne.contains(e.relatedTarget)) ligne.classList.remove("drop-avant", "drop-apres", "drop-dans"); });
   ligne.addEventListener("drop", (e) => {
+    if (domaineGlisse && domaineGlisse !== d.id) {
+      e.preventDefault();
+      const id = domaineGlisse;
+      let avant = d.id;
+      if (moitie(e) === "apres") {
+        const autres = state.domaines.filter((x) => x.id !== id).sort(parPos);
+        avant = autres[autres.findIndex((x) => x.id === d.id) + 1]?.id ?? null;
+      }
+      deposerDomaine(id, avant);
+      return;
+    }
     if (!sujetGlisse) return;
     e.preventDefault();
     state.ouverts.add(d.id);
@@ -362,9 +411,21 @@ function cibleDomaine(ligne, d) {
   });
 }
 
+/** Nouvel ordre des domaines : affiché tout de suite, puis enregistré (retour en arrière si l'enregistrement échoue). */
+async function deposerDomaine(id, avant) {
+  finGlisserArbre();
+  const changements = deplacerDomaine(state.domaines, id, avant);
+  if (!changements?.length) return;
+  const ancien = state.domaines;
+  const positions = new Map(changements.map((c) => [c.id, c.position]));
+  state.domaines = state.domaines.map((x) => (positions.has(x.id) ? { ...x, position: positions.get(x.id) } : x));
+  renderTree();
+  if (!(await run(() => ecriture(() => deplacerDomaines(changements))))) { state.domaines = ancien; renderTree(); }
+}
+
 /** Applique le déplacement tout de suite à l'écran, puis l'enregistre (retour en arrière si l'enregistrement échoue). */
 async function deposerSujet(id, cible) {
-  effacerMarquesSujet();
+  finGlisserArbre();
   if (enEdition()) { message("Enregistre ou annule la modification en cours avant de déplacer un sujet."); return; }
   const changements = deplacerSujet(state.sujets, id, cible);
   if (changements === null) { message("Impossible : un sujet ne peut pas aller dans lui-même ni dans un de ses sous-sujets."); return; }
@@ -374,7 +435,7 @@ async function deposerSujet(id, cible) {
   state.sujets = state.sujets.map((x) => (parId.has(x.id) ? { ...x, ...parId.get(x.id) } : x));
   renderTree();
   memoriserSession();
-  const lignes = await run(() => deplacerSujets(changements));
+  const lignes = await run(() => ecriture(() => deplacerSujets(changements)));
   if (!lignes) { state.sujets = avant; renderTree(); return; }
   const aJour = new Map(lignes.map((l) => [l.id, l]));
   state.sujets = state.sujets.map((x) => aJour.get(x.id) ?? x);
@@ -519,6 +580,7 @@ function enregistrerEnFile(s, etapes, echec) {
       if (!enEdition()) renderMain();
     }
   });
+  ecriture(() => fileTaches);
 }
 
 function basculer(chemin, li, compteur) {
@@ -538,6 +600,40 @@ function changerStatutLecture(chemin, statut) {
   const s = sujetCourant();
   if (!s || lectureSeule() || enEdition()) return;
   enregistrerEnFile(s, changerStatut(normalizeEtapes(s.etapes), chemin, statut), "Statut non enregistré");
+  renderMain();
+}
+
+/** Supprime depuis la lecture une étape (avec ses sous-étapes), ou un seul de ses blocs (`index`), après confirmation. */
+async function supprimerLecture(chemin, index = null) {
+  const s = sujetCourant();
+  if (!s || lectureSeule() || enEdition()) return;
+  const cible = () => {
+    const e = trouverPartie(normalizeEtapes(s.etapes), chemin);
+    return index === null ? e : e?.blocs[index];
+  };
+  const avant = cible();
+  if (!avant) return;
+  const numero = numeroDe(chemin);
+  const etape = index === null;
+  const nom = etape ? `${chemin.length === 1 ? "l'étape" : "la sous-étape"} ${numero}` : "";
+  const nbSous = etape ? avant.sousEtapes.length : 0;
+  const ok = await confirmer({
+    titre: etape ? `Supprimer ${nom} ?` : `Supprimer ce bloc (${TYPES_BLOC[avant.type].nom}) ?`,
+    message: etape
+      ? `« ${avant.titre || "Sans titre"} » sera supprimée avec ses blocs${nbSous ? ` et ${nbSous > 1 ? `ses ${nbSous} sous-étapes` : "sa sous-étape"}` : ""}. Le reste du sujet ne change pas.`
+      : `Seul ce bloc de l'étape ${numero} sera supprimé. Le reste ne change pas.`,
+    ok: "Supprimer", danger: true,
+  });
+  if (!ok || sujetCourant() !== s || enEdition()) return;
+  // Le sujet a changé pendant la question (rechargement) : on ne supprime pas autre chose à la place.
+  if (JSON.stringify(cible()) !== JSON.stringify(avant)) { message("Le sujet vient de changer : rien n'a été supprimé. Réessaie."); return; }
+  if (etape) {
+    // Les valeurs « Adapter » par étape sont rangées par numéro, et les numéros changent.
+    state.adapterOuvert = false;
+    state.adaptations[s.id] = { "": adaptationsSujet()[""] ?? {} };
+  }
+  message("");
+  enregistrerEnFile(s, supprimerPartie(normalizeEtapes(s.etapes), chemin, index), "Suppression non enregistrée");
   renderMain();
 }
 
@@ -629,7 +725,7 @@ function renderTaches(bloc, chemin, suivi = null) {
       cb.dataset.cle = `suivi-${cle}`;
       cb.addEventListener("change", () => basculerSuivi(suivi, cle));
     } else cb.addEventListener("change", () => basculer({ ...chemin, item }, li, compteur));
-    li.append(h("label", {}, cb, h("span", { textContent: t.texte || "(tâche sans texte)" })));
+    li.append(h("label", {}, cb, h("span", {}, ...avecCouleurs(t.texte || "(tâche sans texte)", (x) => [x]))));
     liste.append(li);
   });
   return h("div", { class: "bloc checklist" },
@@ -688,6 +784,11 @@ function avecVariables(texte, chemin = []) {
       ? h("span", { class: "var adaptee", title: `Adapté : ${m.texte} → ${v}`, textContent: v })
       : h("span", { class: "var", title: "À remplacer par ton propre nom (bouton « Adapter »)", textContent: m.texte });
   });
+}
+
+/** Texte avec ses mots en couleur ({vert|mot}) ; `rendre` affiche chaque morceau (par défaut : noms à remplacer mis en couleur). */
+function avecCouleurs(texte, rendre = avecVariables) {
+  return decouperCouleurs(texte).flatMap((m) => (m.couleur ? [h("span", { class: `mot-${m.couleur}` }, ...rendre(m.texte))] : rendre(m.texte)));
 }
 
 /** Bouton « Adapter » du sujet (cle "") ou d'une étape (cle "0.1"). */
@@ -796,7 +897,13 @@ function renderBloc(bloc, chemin, suivi = null) {
         bouton({ ico: "expand", title: "Voir l'image en plein écran", cls: "sm image-fs", onclick: () => agrandir(url, bloc.legende, true) })),
       bloc.legende ? h("figcaption", { textContent: bloc.legende }) : null);
   }
-  return h("div", { class: "bloc texte" }, ...avecVariables(bloc.contenu, chemin?.chemin));
+  const contenu = avecCouleurs(bloc.contenu, (t) => avecVariables(t, chemin?.chemin));
+  if (bloc.type === "convention") {
+    return h("aside", { class: "bloc convention" },
+      h("div", { class: "convention-tete" }, icon("building", 14), h("span", { textContent: "Convention" }), h("span", { class: "convention-tag", textContent: "En entreprise" })),
+      h("div", { class: "convention-texte" }, ...contenu));
+  }
+  return h("div", { class: "bloc texte" }, ...contenu);
 }
 
 /** Cadre d'une astuce : contenu facultatif, hors du déroulé obligatoire. */
@@ -902,10 +1009,16 @@ function etapeLecture(etape, chemin) {
       boutonCopier(etape, chemin),
       enCours ? null : boutonColler(chemin, "ghost sm add-sub"),
       enCours || !variablesEtape.length ? null
-        : boutonAdapter(cleEtape(chemin), "ghost sm add-sub", `Remplacer les noms en rouge seulement dans ${racine ? "l'étape" : "la sous-étape"} ${numero} (et ses sous-étapes)`)),
+        : boutonAdapter(cleEtape(chemin), "ghost sm add-sub", `Remplacer les noms en rouge seulement dans ${racine ? "l'étape" : "la sous-étape"} ${numero} (et ses sous-étapes)`),
+      enCours ? null : bouton({ ico: "trash", cls: "ghost sm add-sub danger", title: `Supprimer ${racine ? "l'étape" : "la sous-étape"} ${numero}`, onclick: () => supprimerLecture(chemin), edit: true })),
     !enCours && variablesEtape.length && state.adapterOuvert === cleEtape(chemin) ? panneauAdapter(variablesEtape, chemin) : null,
     ...grouperBlocs(etape.blocs).flatMap((g) => {
-      const rendus = g.blocs.map(({ bloc, index }) => renderBloc(bloc, { chemin, bloc: index }));
+      const rendus = g.blocs.map(({ bloc, index }) => {
+        const rendu = renderBloc(bloc, { chemin, bloc: index });
+        if (enCours) return rendu;
+        return h("div", { class: "bloc-lecture" }, rendu,
+          bouton({ ico: "trash", cls: "ghost sm danger suppr-bloc", title: "Supprimer ce bloc", onclick: () => supprimerLecture(chemin, index), edit: true }));
+      });
       return g.facultatif ? [renderAstuce(rendus)] : rendus;
     }));
   if (etape.sousEtapes.length) {
@@ -1338,6 +1451,7 @@ function champCle(el, cle) { el.dataset.cle = cle; return el; }
 
 const TYPES_BLOC = {
   texte: { ico: "text", nom: "Texte" },
+  convention: { ico: "building", nom: "Convention" },
   commande: { ico: "terminal", nom: "Commande" },
   taches: { ico: "list", nom: "Checklist" },
   image: { ico: "image", nom: "Image" },
@@ -1439,6 +1553,35 @@ function cibleBloc(el, chemin, index) {
   });
 }
 
+/** Pastilles qui mettent en couleur la sélection (ou le mot sous le curseur) du dernier champ utilisé dans le bloc `el`. */
+function paletteMots(el) {
+  let champ = null;
+  const estTexte = (x) => x.matches("textarea, input:not([type=checkbox])");
+  el.addEventListener("focusin", (e) => { if (estTexte(e.target)) champ = e.target; });
+  const colorier = (couleur) => {
+    const cible = champ?.isConnected ? champ : [...el.querySelectorAll("textarea, input")].find(estTexte);
+    if (!cible) return;
+    const r = colorierTexte(cible.value, cible.selectionStart, cible.selectionEnd, couleur);
+    cible.focus();
+    if (!r) { message("Sélectionne d'abord le mot à mettre en couleur.", true); return; }
+    // insertText garde l'annulation (Ctrl+Z) du navigateur et déclenche « input ».
+    cible.select();
+    if (!document.execCommand("insertText", false, r.texte)) { cible.value = r.texte; cible.dispatchEvent(new Event("input", { bubbles: true })); }
+    cible.setSelectionRange(r.debut, r.fin);
+  };
+  const pastille = (id, nom, titre) => {
+    const b = h("button", { type: "button", class: `pastille-mot${id ? ` mot-${id}` : " sans"}`, title: titre, onclick: () => colorier(id) }, id ? null : icon("x", 10));
+    b.addEventListener("mousedown", (e) => e.preventDefault()); // garde la sélection dans le champ
+    b.setAttribute("aria-label", titre);
+    return b;
+  };
+  const zone = h("div", { class: "palette-mots", role: "group" },
+    ...COULEURS_MOT.map((c) => pastille(c.id, c.nom, `Mettre la sélection en ${c.nom.toLowerCase()}`)),
+    pastille(null, "", "Retirer la couleur"));
+  zone.setAttribute("aria-label", "Couleur des mots");
+  return zone;
+}
+
 function editeurBlocs(blocs, cle, chemin) {
   return blocs.map((bloc, j) => {
     const type = TYPES_BLOC[bloc.type];
@@ -1459,7 +1602,7 @@ function editeurBlocs(blocs, cle, chemin) {
       const commande = bloc.type === "commande";
       contenu = champCle(autoTaille(h("textarea", {
         class: commande ? "mono" : "", value: bloc.contenu, spellcheck: !commande, rows: 2,
-        placeholder: commande ? "kubectl get pods -A" : "Explication, remarque…",
+        placeholder: commande ? "kubectl get pods -A" : bloc.type === "convention" ? "Ce qui se fait en entreprise…" : "Explication, remarque…",
         oninput: (e) => { bloc.contenu = e.target.value; },
       })), cleBloc);
     }
@@ -1474,6 +1617,7 @@ function editeurBlocs(blocs, cle, chemin) {
     tete.append(
       poigneeBloc(el, chemin, j),
       h("span", { class: `chip chip-${bloc.type}` }, icon(type.ico, 12), type.nom),
+      ...(["texte", "convention", "taches"].includes(bloc.type) ? [paletteMots(el)] : []),
       h("div", { class: "spacer" }),
       ...(bascule ? [bascule] : []),
       actions(blocs, j, { titre: "Supprimer ce bloc ?" }));
@@ -1487,6 +1631,7 @@ function adders(blocs, cle, ...extra) {
   const ajouter = (bloc, suffixe = "") => { focusApres = `${cle}-b${blocs.length}${suffixe}`; blocs.push(bloc); renderMain(); };
   return h("div", { class: "adders" },
     bouton({ ico: "text", label: "Texte", cls: "dashed sm", onclick: () => ajouter({ type: "texte", contenu: "" }) }),
+    bouton({ ico: "building", label: "Convention", cls: "dashed sm", title: "Pratique qui se fait en entreprise", onclick: () => ajouter({ type: "convention", contenu: "" }) }),
     bouton({ ico: "terminal", label: "Commande", cls: "dashed sm", onclick: () => ajouter({ type: "commande", contenu: "" }) }),
     bouton({ ico: "list", label: "Checklist", cls: "dashed sm", onclick: () => ajouter({ type: "taches", items: [{ texte: "", fait: false }] }, "-0") }),
     bouton({
@@ -1654,7 +1799,9 @@ function renderMain() {
   const zone = $("content");
   const s = sujetCourant();
   zone.replaceChildren();
-  if (!s) zone.append(state.echecChargement || !state.pret ? h("div") : renderAccueil());
+  if (state.vue === "parametres") {
+    zone.append(pageParametres({ bouton, apercu: apercuBloc, choisirTheme, fermer: fermerParametres, redessiner: renderMain }));
+  } else if (!s) zone.append(state.echecChargement || !state.pret ? h("div") : renderAccueil());
   else {
     // Étape éditée seule devenue introuvable (déplacée, rechargement) : on passe à l'édition complète.
     if (cheminEdite() && !trouverPartie(state.draft.etapes, cheminEdite())) state.focusChemin = null;
@@ -1675,16 +1822,65 @@ function renderMain() {
   memoriserSession();
 }
 
+// ---------- Paramètres ----------
+
+/** Exemple d'un type de bloc, pour la page Paramètres. */
+function apercuBloc(id) {
+  if (id === "taches") {
+    return h("div", { class: "bloc checklist" },
+      h("div", { class: "checklist-head" }, icon("list", 13), h("span", { textContent: "Checklist" })),
+      h("ul", { class: "taches" }, h("li", {}, h("label", {}, h("input", { type: "checkbox", checked: false }), h("span", { textContent: "Vérifier que le pod tourne" })))));
+  }
+  const contenu = {
+    texte: "Une explication, avec un {vert|mot en couleur} et un {orange|autre}.",
+    commande: "kubectl get pods -n default",
+    convention: "Les fichiers d'une appli vont dans {bleu|/opt}, pas dans /root.",
+    nom: "Remplace nom-appli par le nom de ton appli.",
+  }[id];
+  return renderBloc({ type: id === "nom" ? "texte" : id, contenu });
+}
+
+async function ouvrirParametres() {
+  if (state.vue === "parametres") { fermerParametres(); return; }
+  if (!(await peutQuitter())) return;
+  state.draft = null;
+  Object.assign(state, { vueAvant: state.vue, vue: "parametres" });
+  message("");
+  renderMain();
+}
+
+/** Revient à la page ouverte avant les paramètres. */
+function fermerParametres() {
+  state.vue = state.vueAvant;
+  if (state.vue === "suivi" && !suiviCourant()) Object.assign(state, { vue: state.courant ? "suivis" : "doc", suivi: null });
+  renderMain();
+}
+
 // ---------- Thèmes ----------
+
+function choisirTheme(id) {
+  appliquerTheme(id);
+  appliquerApparence(); // couleurs de blocs du mode clair ou sombre
+  groupeThemes = THEMES.find((t) => t.id === id).groupe;
+  renderThemes();
+  if (state.vue === "parametres") renderMain();
+}
+
+let groupeThemes = THEMES.find((t) => t.id === themeCourant()).groupe; // famille affichée dans la barre latérale
 
 function renderThemes() {
   const zone = $("themes");
   const actuel = themeCourant();
-  zone.replaceChildren(h("span", { class: "themes-label", textContent: "Thème" }));
-  for (const t of THEMES) {
+  const onglets = h("div", { class: "themes-onglets" }, ...GROUPES_THEMES.map((g) => {
+    const b = h("button", { type: "button", class: "themes-onglet", title: g.aide, textContent: g.nom, onclick: () => { groupeThemes = g.id; renderThemes(); } });
+    b.setAttribute("aria-pressed", String(g.id === groupeThemes));
+    return b;
+  }));
+  zone.replaceChildren(onglets);
+  for (const t of THEMES.filter((x) => x.groupe === groupeThemes)) {
     const pastille = h("button", {
       type: "button", class: "swatch", title: t.nom, role: "radio",
-      onclick: () => { appliquerTheme(t.id); renderThemes(); },
+      onclick: () => choisirTheme(t.id),
     });
     pastille.setAttribute("aria-checked", String(t.id === actuel));
     pastille.setAttribute("aria-label", `Thème ${t.nom}`);
@@ -1713,6 +1909,8 @@ initBarre();
 $("search-ico").append(icon("search", 15));
 $("add-domaine").append(icon("plus"), h("span", { textContent: "Nouveau domaine" }));
 $("export").append(icon("download"));
+$("parametres").append(icon("gear"));
+$("parametres").addEventListener("click", ouvrirParametres);
 $("search").addEventListener("input", (e) => { state.requete = e.target.value; renderTree(); });
 $("search").addEventListener("keydown", (e) => {
   if (e.key === "Escape") { e.target.value = ""; state.requete = ""; renderTree(); e.target.blur(); }
@@ -1752,6 +1950,7 @@ window.addEventListener("hashchange", async () => {
   const cible = lireHash();
   if (location.hash.slice(1) === pageCourante()) return;
   if (!(await peutQuitter())) { memoriserSession(); return; }
+  if (cible.vue === "parametres") { state.draft = null; Object.assign(state, { vueAvant: state.vue, vue: "parametres" }); renderMain(); return; }
   // Sujet ou suivi pas encore chargé (créé ailleurs depuis) : on relit la base avant d'abandonner.
   const connu = () => cible.sujet && state.sujets.some((x) => x.id === cible.sujet)
     && (cible.vue !== "suivi" || state.suivis.some((x) => x.id === cible.suivi));
@@ -1775,7 +1974,12 @@ $("main").addEventListener("scroll", majBoutonHaut, { passive: true });
 async function charger({ silencieux = false } = {}) {
   if (!silencieux) message("");
   try {
+    const debut = ecritures;
     const data = await loadAll();
+    if (silencieux && state.pret && (ecrituresEnCours || ecritures !== debut)) return;
+    // Retour sur la page sans rien de nouveau en base : on ne redessine rien (un clic ou un glisser en cours serait coupé).
+    const memes = (cle) => JSON.stringify(data[cle]) === JSON.stringify(state[cle]);
+    if (silencieux && state.pret && !state.echecChargement && memes("domaines") && memes("sujets") && memes("suivis")) return;
     Object.assign(state, { domaines: data.domaines, sujets: data.sujets, suivis: data.suivis, echecChargement: false });
     // Cases cochées pas encore enregistrées : elles restent affichées (l'enregistrement en cours les enverra).
     for (const x of state.suivis) if (cochesLocales.has(x.id)) x.coches = cochesLocales.get(x.id);
@@ -1792,7 +1996,7 @@ async function charger({ silencieux = false } = {}) {
   }
   state.pret = true;
   majHorsLigne();
-  renderTree();
+  if (!sujetGlisse && !domaineGlisse) renderTree(); // pas sous la souris pendant un glisser
   renderMain();
 }
 
@@ -1800,6 +2004,7 @@ async function charger({ silencieux = false } = {}) {
 let dernierRetour = 0;
 function rechargerAuRetour() {
   if (!state.pret || !navigator.onLine || modifie() || Date.now() - dernierRetour < 3000) return;
+  if (state.vue === "parametres") return; // réglage en cours (sélecteur de couleur ouvert)
   if (document.activeElement?.closest?.("dialog")) return; // fenêtre ouverte : on ne redessine pas dessous
   dernierRetour = Date.now();
   charger({ silencieux: true });
@@ -1828,6 +2033,7 @@ if ("serviceWorker" in navigator) {
 
 restaurerSession();
 appliquerTheme(themeCourant());
+appliquerApparence();
 renderThemes();
 majHorsLigne();
 renderMain();

@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import {
   normalizeEtapes, cleanCommand, normalizeText, searchNotes,
   moveItem, buildExport, exportFilename, texteBloc, trouverPartie, NIVEAUX_MAX, compterTaches, compterCommandes, basculerTache, changerStatut, STATUTS, grouperBlocs, cleEtape, cleTache, normalizeCoches, basculerCoche, progressionSuivi, normalizeIcone, retirerSudo, contientSudo, deplacerBloc, arbreSujets, ancetresSujet, decouperVariables, profondeurEtape, texteEtape, variablesEtapes, adapterTexte, valeursAdaptation, deplacerSujet, bornerLargeur, LARGEUR_BARRE,
+  deplacerDomaine, supprimerPartie, decouperCouleurs, retirerCouleurs, colorierTexte, normaliserApparence, variablesApparence, contraste,
 } from "../js/model.js";
 
 test("normalizeEtapes : entrées invalides", () => {
@@ -526,4 +527,95 @@ test("bornerLargeur : largeur de la barre latérale entre le min et le max, arro
   assert.equal(bornerLargeur(5000), LARGEUR_BARRE.max);
   assert.equal(bornerLargeur("abc"), LARGEUR_BARRE.defaut);
   assert.equal(bornerLargeur(undefined), LARGEUR_BARRE.defaut);
+});
+
+test("bloc convention : gardé, cherchable, copié avec son nom", () => {
+  const e = normalizeEtapes([{ titre: "E", blocs: [{ type: "convention", contenu: "dans {vert|/opt/nom-dossier}" }] }]);
+  assert.deepEqual(e[0].blocs, [{ type: "convention", contenu: "dans {vert|/opt/nom-dossier}" }]);
+  assert.deepEqual(variablesEtapes(e), ["nom-dossier"]);
+  assert.ok(texteEtape(e[0], "1").includes("Convention (en entreprise) : dans /opt/nom-dossier"));
+  const r = searchNotes([{ id: "D", nom: "D" }], [{ id: "a", domaine_id: "D", titre: "A", etapes: e }], "dans /opt");
+  assert.equal(r[0].extrait, "dans /opt/nom-dossier");
+});
+
+test("mots en couleur : découpés, et marques retirées ; accolades ordinaires intactes", () => {
+  assert.deepEqual(decouperCouleurs("a {vert|b c} d"), [{ texte: "a ", couleur: null }, { texte: "b c", couleur: "vert" }, { texte: " d", couleur: null }]);
+  assert.equal(retirerCouleurs("{rouge|x}{bleu|y} {z} {mauve|w}"), "xy {z} {mauve|w}");
+});
+
+test("colorierTexte : colore, change, retire ; mot sous le curseur si rien n'est sélectionné", () => {
+  assert.deepEqual(colorierTexte("un mot ici", 3, 6, "vert"), { texte: "un {vert|mot} ici", debut: 9, fin: 12 });
+  assert.equal(colorierTexte("un mot ici", 4, 4, "vert").texte, "un {vert|mot} ici");
+  // déjà coloré : autre couleur = change, même couleur ou null = retire
+  assert.equal(colorierTexte("un {vert|mot} ici", 10, 10, "bleu").texte, "un {bleu|mot} ici");
+  assert.equal(colorierTexte("un {vert|mot} ici", 9, 12, "vert").texte, "un mot ici");
+  assert.equal(colorierTexte("un {vert|mot} ici", 0, 17, null).texte, "un mot ici");
+  // sélection qui déborde d'un mot coloré
+  assert.equal(colorierTexte("un {vert|mot} ici", 0, 17, "rose").texte, "{rose|un mot ici}");
+  assert.equal(colorierTexte("   ", 1, 1, "vert"), null);
+  // les espaces autour ne sont pas colorés, les accolades non plus
+  assert.equal(colorierTexte("a b c", 1, 4, "vert").texte, "a {vert|b} c");
+  assert.equal(colorierTexte("x{y}z", 0, 5, "vert").texte, "{vert|x}{{vert|y}}{vert|z}");
+});
+
+test("deplacerDomaine : change l'ordre des domaines", () => {
+  const d = [{ id: "a", position: 1 }, { id: "b", position: 2 }, { id: "c", position: 3 }];
+  assert.deepEqual(deplacerDomaine(d, "c", "a"), [{ id: "c", position: 1 }, { id: "a", position: 2 }, { id: "b", position: 3 }]);
+  assert.deepEqual(deplacerDomaine(d, "a", null), [{ id: "b", position: 1 }, { id: "c", position: 2 }, { id: "a", position: 3 }]);
+  assert.deepEqual(deplacerDomaine(d, "b", "c"), []);
+  assert.deepEqual(deplacerDomaine(d, "b", "b"), []);
+  assert.equal(deplacerDomaine(d, "zz"), null);
+});
+
+test("apparence : réglages invalides ignorés, variables CSS selon le mode", () => {
+  const a = normaliserApparence({ police: "georgia", blocs: {
+    texte: { police: "inconnue", taille: 99, sombre: { texte: "#AABBCC", fond: "url(x)" }, clair: { texte: "#112233" } },
+    nom: { police: "georgia", taille: 12, sombre: { texte: "#ff0000", fond: "#000000" } }, inconnu: {},
+  } });
+  assert.deepEqual(a.blocs.texte, { sombre: { texte: "#aabbcc" }, clair: { texte: "#112233" }, taille: 22 });
+  assert.deepEqual(a.blocs.nom, { sombre: { texte: "#ff0000" }, clair: {} });
+  assert.deepEqual(variablesApparence(a, true), { "--font": "Georgia, serif", "--texte-taille": "22px", "--texte-texte": "#112233" });
+  assert.equal(variablesApparence(a, false)["--nom-texte"], "#ff0000");
+  assert.deepEqual(variablesApparence(normaliserApparence(null), false), {});
+});
+
+test("contraste WCAG", () => {
+  assert.equal(Math.round(contraste("#000000", "#ffffff")), 21);
+  assert.equal(contraste("#777777", "#777777"), 1);
+});
+
+test("thèmes Confort : contraste lisible mais pas violent (texte, texte discret, accent)", async () => {
+  const { readFileSync } = await import("node:fs");
+  const css = readFileSync(new URL("../styles.css", import.meta.url), "utf8");
+  const { THEMES } = await import("../js/theme.js");
+  for (const t of THEMES) {
+    const regles = css.split(`[data-theme="${t.id}"] {`)[1]?.split("}")[0];
+    assert.ok(regles, `thème ${t.id} absent de styles.css`);
+    const v = (nom) => regles.match(new RegExp(`--${nom}: (#[0-9a-f]{6})`))?.[1];
+    assert.equal(v("bg"), t.fond, t.id);
+    assert.equal(v("accent"), t.accent, t.id);
+    if (t.groupe !== "confort") continue;
+    for (const fond of [v("bg"), v("panel")]) {
+      const c = contraste(v("text"), fond);
+      assert.ok(c >= 5 && c <= 13, `${t.id} texte : ${c.toFixed(1)}`);
+      assert.ok(contraste(v("muted"), fond) >= 3.9, `${t.id} texte discret : ${contraste(v("muted"), fond).toFixed(1)}`);
+      assert.ok(contraste(v("accent"), fond) >= 4, `${t.id} accent : ${contraste(v("accent"), fond).toFixed(1)}`);
+    }
+  }
+});
+
+test("supprimerPartie : une étape, une sous-étape ou un seul bloc", () => {
+  const e = normalizeEtapes([
+    { titre: "1", blocs: [{ type: "texte", contenu: "a" }, { type: "commande", contenu: "b" }], sousEtapes: [{ titre: "1.1" }, { titre: "1.2" }] },
+    { titre: "2" },
+  ]);
+  assert.deepEqual(supprimerPartie(e, [0]).map((x) => x.titre), ["2"]);
+  assert.deepEqual(supprimerPartie(e, [0, 0])[0].sousEtapes.map((x) => x.titre), ["1.2"]);
+  const b = supprimerPartie(e, [0], 0);
+  assert.deepEqual(b[0].blocs, [{ type: "commande", contenu: "b" }]);
+  assert.equal(b[0].sousEtapes.length, 2);
+  assert.deepEqual(supprimerPartie(e, [5]), e);
+  assert.deepEqual(supprimerPartie(e, [0], 9), e);
+  assert.deepEqual(supprimerPartie(e, []), e);
+  assert.equal(e.length, 2);
 });
