@@ -76,6 +76,17 @@ export function grouperBlocs(blocs) {
   return groupes;
 }
 
+/**
+ * Le contenu d'un bloc commande est-il un extrait de fichier YAML (à coller dans un fichier, pas dans le terminal) ?
+ * Première ligne utile = « clé: » ou « - » YAML, et pas de heredoc (<<) qui l'écrirait dans un fichier.
+ */
+export function estExtraitYaml(contenu) {
+  const t = chaine(contenu);
+  if (t.includes("<<")) return false;
+  const ligne = t.split("\n").map((l) => l.trim()).find((l) => l && !l.startsWith("#")) ?? "";
+  return /^(- )?[\w.-]+:(\s|$)/.test(ligne) || ligne === "---";
+}
+
 /** Texte cherchable d'un bloc (sans les marques de couleur). */
 export function texteBloc(b) {
   if (b.type === "lien") return "";

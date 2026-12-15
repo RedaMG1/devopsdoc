@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import {
   normalizeEtapes, cleanCommand, normalizeText, searchNotes,
   moveItem, buildExport, exportFilename, texteBloc, trouverPartie, NIVEAUX_MAX, compterTaches, compterCommandes, basculerTache, changerStatut, STATUTS, grouperBlocs, cleEtape, cleTache, normalizeCoches, basculerCoche, progressionSuivi, normalizeIcone, retirerSudo, contientSudo, deplacerBloc, arbreSujets, ancetresSujet, decouperVariables, profondeurEtape, texteEtape, variablesEtapes, adapterTexte, valeursAdaptation, deplacerSujet, bornerLargeur, LARGEUR_BARRE,
-  deplacerDomaine, supprimerPartie, decouperCouleurs, retirerCouleurs, colorierTexte, normaliserApparence, variablesApparence, contraste,
+  deplacerDomaine, supprimerPartie, decouperCouleurs, retirerCouleurs, estExtraitYaml, colorierTexte, normaliserApparence, variablesApparence, contraste,
 } from "../js/model.js";
 
 test("normalizeEtapes : entrées invalides", () => {
@@ -536,6 +536,15 @@ test("bloc convention : gardé, cherchable, copié avec son nom", () => {
   assert.ok(texteEtape(e[0], "1").includes("Convention (en entreprise) : dans /opt/nom-dossier"));
   const r = searchNotes([{ id: "D", nom: "D" }], [{ id: "a", domaine_id: "D", titre: "A", etapes: e }], "dans /opt");
   assert.equal(r[0].extrait, "dans /opt/nom-dossier");
+});
+
+test("extrait YAML : repéré sauf s'il est écrit par un heredoc", () => {
+  assert.equal(estExtraitYaml("apiVersion: v1\nkind: Namespace"), true);
+  assert.equal(estExtraitYaml("# fichier\n  serviceAccountName: nom-appli"), true);
+  assert.equal(estExtraitYaml("- host: x"), true);
+  assert.equal(estExtraitYaml("cat > a.yaml <<'YAML'\napiVersion: v1\nYAML"), false);
+  assert.equal(estExtraitYaml("kubectl get pods"), false);
+  assert.equal(estExtraitYaml("show mac-address A16"), false);
 });
 
 test("bloc erreur : gardé, cherchable, copié avec « Attention : »", () => {

@@ -3,7 +3,7 @@ import {
   normalizeEtapes, cleanCommand, searchNotes, moveItem, buildExport, exportFilename,
   compterTaches, compterCommandes, basculerTache, grouperBlocs, changerStatut, trouverPartie, NIVEAUX_MAX, STATUTS,
   cleEtape, cleTache, normalizeCoches, basculerCoche, progressionSuivi, normalizeIcone, retirerSudo, contientSudo, deplacerBloc, arbreSujets, ancetresSujet, decouperVariables, profondeurEtape, texteEtape, variablesEtapes, adapterTexte, valeursAdaptation, deplacerSujet,
-  deplacerDomaine, supprimerPartie, decouperCouleurs, colorierTexte, COULEURS_MOT,
+  deplacerDomaine, supprimerPartie, decouperCouleurs, estExtraitYaml, colorierTexte, COULEURS_MOT,
 } from "./model.js";
 import {
   loadAll, createDomaine, updateDomaine, deleteDomaine, createSujet, saveSujet, deleteSujet, uploadImage, imageUrl,
@@ -883,7 +883,9 @@ function renderBloc(bloc, chemin, suivi = null) {
     });
     return h("div", { class: "bloc cmd" },
       h("div", { class: "cmd-head" },
-        h("div", { class: "cmd-label" }, h("span", { class: "dots" }, h("i"), h("i"), h("i")), icon("terminal", 13), "shell"),
+        estExtraitYaml(bloc.contenu)
+          ? h("div", { class: "cmd-label yaml", title: "Extrait de fichier : à mettre dans le fichier, pas à coller dans le terminal" }, h("span", { class: "dots" }, h("i"), h("i"), h("i")), icon("file", 13), "yaml · dans un fichier")
+          : h("div", { class: "cmd-label" }, h("span", { class: "dots" }, h("i"), h("i"), h("i")), icon("terminal", 13), "shell"),
         copier),
       h("pre", {}, h("code", {}, ...avecVariables(texte, chemin?.chemin))));
   }
