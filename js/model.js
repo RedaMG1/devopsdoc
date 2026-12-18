@@ -213,10 +213,11 @@ export function contientSudo(text) {
  * Noms à remplacer dans la doc :
  * - `nom-…`, `ici-…` ou `mon-…` suivis d'un mot en minuscules (nom-appli, nom-cluster, mon-domaine…),
  *   pas collés à une lettre avant ; dans `nom-cluster-worker`, seul `nom-cluster` est repéré ;
+ * - `ip-…` avec tous ses mots (ip-vm, ip-passerelle, ip-vm-dns entier : ip-vm-dns ≠ ip-vm) ;
  * - `<…>` commençant par une lettre, sur une seule ligne (<utilisateur>, <n°VLAN>, <MAC>).
  *   Les heredocs (`<<'EOF'`) et les redirections ne sont pas concernés.
  */
-const VARIABLE = /(?<![A-Za-z0-9_])(?:nom|ici|mon)-[a-z0-9]+|<[A-Za-zÀ-ÿ°][^<>\n]{0,40}>/g;
+const VARIABLE = /(?<![A-Za-z0-9_-])ip-[a-z0-9]+(?:-[a-z0-9]+)*|(?<![A-Za-z0-9_])(?:nom|ici|mon)-[a-z0-9]+|<[A-Za-zÀ-ÿ°][^<>\n]{0,40}>/g;
 
 /** Découpe un texte en morceaux [{ texte, variable }] ; les morceaux mis bout à bout redonnent le texte. */
 export function decouperVariables(text) {

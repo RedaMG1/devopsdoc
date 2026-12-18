@@ -358,6 +358,13 @@ test("decouperVariables : repère les noms à remplacer", () => {
   assert.equal(segs("kind create cluster --name ici-nom"), "kind create cluster --name [ici-nom]");
 });
 
+test("decouperVariables : ip-… est une variable, avec tous ses mots", () => {
+  assert.equal(segs("address ip-vm/24\ngateway ip-passerelle"), "address [ip-vm]/24\ngateway [ip-passerelle]");
+  assert.equal(segs("ssh nom-utilisateur@ip-vm-dns"), "ssh [nom-utilisateur]@[ip-vm-dns]");
+  assert.equal(segs("ip -br a ; skip-x ; --ip-family ; strip-y"), "ip -br a ; skip-x ; --ip-family ; strip-y");
+  assert.equal(adapterTexte("ip-vm et ip-vm-dns", { "ip-vm": "10.0.0.5" }), "10.0.0.5 et ip-vm-dns");
+});
+
 test("decouperVariables : laisse le reste intact", () => {
   assert.equal(segs("prenom-x renom-y nom- nom"), "prenom-x renom-y nom- nom");
   assert.equal(segs("Nom-Appli"), "Nom-Appli");
